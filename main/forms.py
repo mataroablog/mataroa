@@ -59,7 +59,18 @@ class UploadImagesForm(forms.Form):
     file = MultipleFileField(
         validators=[
             dj_validators.FileExtensionValidator(
-                ["jpeg", "jpg", "png", "svg", "gif", "webp", "tiff", "tif", "bmp"]
+                [
+                    "jpeg",
+                    "jpg",
+                    "png",
+                    "svg",
+                    "gif",
+                    "webp",
+                    "tiff",
+                    "tif",
+                    "bmp",
+                    "jxl",
+                ]
             )
         ],
     )
