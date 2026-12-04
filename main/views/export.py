@@ -350,6 +350,8 @@ def export_epub(request):
             media_type = "image/gif"
         elif img.filename.lower().endswith(".webp"):
             media_type = "image/webp"
+        elif img.filename.lower().endswith(".jxl"):
+            media_type = "image/jxl"
         else:
             media_type = "image/jpeg"  # default fallback
 
