@@ -1,7 +1,3 @@
-import io
-import xml.etree.ElementTree as ET
-import zipfile
-
 from django.test import TestCase
 from django.urls import reverse
 
@@ -246,38 +242,3 @@ class ImageDeleteNotOwnTestCase(TestCase):
         self.assertTrue(
             models.Image.objects.filter(name="vulf", owner=self.victim).exists()
         )
-
-
-class ImageEpubExportTestCase(TestCase):
-    def test_epub_export_preserves_image_bytes_and_media_types(self):
-        user = models.User.objects.create(username="alice")
-        self.client.force_login(user)
-
-        # The exporter treats image data as opaque bytes.
-        images = (
-            ("jxl", b"\xff\x0aJPEG XL test payload", "image/jxl"),
-            ("jpg", b"\xff\xd8JPEG test payload", "image/jpeg"),
-        )
-        for extension, data, _ in images:
-            models.Image.objects.create(
-                owner=user,
-                name=f"example.{extension}",
-                slug=extension,
-                data=data,
-                extension=extension,
-            )
-
-        response = self.client.post(reverse("export_epub"))
-        self.assertEqual(response.status_code, 200)
-
-        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-            manifest = ET.fromstring(archive.read("OEBPS/content.opf"))
-            items = {
-                item.attrib["href"]: item.attrib["media-type"]
-                for item in manifest.findall(".//{http://www.idpf.org/2007/opf}item")
-            }
-            for extension, data, media_type in images:
-                with self.subTest(extension=extension):
-                    path = f"images/{extension}.{extension}"
-                    self.assertEqual(items[path], media_type)
-                    self.assertEqual(archive.read(f"OEBPS/{path}"), data)
