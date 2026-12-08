@@ -680,13 +680,86 @@ class PostmarkWebhookTestCase(TestCase):
         credentials = base64.b64encode(b"postmark:webhook-password").decode("ascii")
         self.client.defaults["HTTP_AUTHORIZATION"] = f"Basic {credentials}"
 
+    @staticmethod
+    def spf_pass(address):
+        return {
+            "Name": "Received-SPF",
+            "Value": (
+                "Pass (sender SPF authorized) identity=mailfrom; "
+                f"envelope-from={address}; receiver=inbound.postmarkapp.com"
+            ),
+        }
+
+    def test_postmark_webhook_rejects_spoofed_sender(self):
+        data = {
+            "From": "alice@example.com",
+            "To": f"post@{self.user.username}.{settings.CANONICAL_HOST}",
+            "Subject": "Spoofed Post",
+            "TextBody": "Sent with a forged From header.",
+            "Headers": [
+                {
+                    "Name": "Received-SPF",
+                    "Value": (
+                        "Pass (sender SPF authorized) identity=mailfrom; "
+                        "envelope-from=attacker@attacker.test"
+                    ),
+                }
+            ],
+        }
+
+        response = self.client.post(
+            reverse("postmark_webhook"),
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(models.Post.objects.exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_postmark_webhook_requires_one_unambiguous_mailfrom_pass(self):
+        self.user.is_premium = False
+        self.user.save(update_fields=["is_premium"])
+        passed = self.spf_pass(self.user.email)["Value"]
+        failed = passed.replace("Pass", "Fail")
+        for results in (
+            [],
+            [failed],
+            [passed, failed],
+            [failed, passed],
+            [passed.replace("Pass", "Passing")],
+            [passed.replace("identity=mailfrom; ", "")],
+            [passed.replace("identity=mailfrom", "identity=helo")],
+            [passed + "; identity=helo"],
+            [passed.replace("alice@", "Alice@")],
+            [passed.replace("alice@example.com", '"alice@example.com')],
+        ):
+            with self.subTest(results=results):
+                response = self.client.post(
+                    reverse("postmark_webhook"),
+                    data={
+                        "From": self.user.email,
+                        "To": f"post@{self.user.username}.{settings.CANONICAL_HOST}",
+                        "Subject": "Test Post",
+                        "TextBody": "Test body",
+                        "Headers": [
+                            {"Name": "Received-SPF", "Value": value}
+                            for value in results
+                        ],
+                    },
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(mail.outbox), 0)
+                self.assertFalse(models.Post.objects.exists())
+
     def test_postmark_webhook_create_post_success(self):
         data = {
             "From": "alice@example.com",
             "To": f"post@{self.user.username}.{settings.CANONICAL_HOST}",
             "Subject": "My New Post",
             "TextBody": "This is the content of my new post.",
-            "Headers": [],
+            "Headers": [self.spf_pass(self.user.email)],
         }
 
         response = self.client.post(
@@ -720,7 +793,8 @@ class PostmarkWebhookTestCase(TestCase):
                 {
                     "Name": "message-id\ud835",
                     "Value": "<message\udc00@example.com>",
-                }
+                },
+                self.spf_pass(self.user.email),
             ],
         }
 
@@ -745,7 +819,7 @@ class PostmarkWebhookTestCase(TestCase):
             "To": f"post@{self.user.username}.{settings.CANONICAL_HOST}",
             "Subject": "Test Post",
             "TextBody": "This is the body of the test post.",
-            "Headers": [],
+            "Headers": [self.spf_pass("nonexistent@example.com")],
         }
 
         response = self.client.post(
@@ -764,7 +838,7 @@ class PostmarkWebhookTestCase(TestCase):
             "To": f"post@{self.user.username}.{settings.CANONICAL_HOST}",
             "Subject": "Test Post",
             "TextBody": "This is the body of the test post.",
-            "Headers": [],
+            "Headers": [self.spf_pass(self.user.email)],
         }
 
         response = self.client.post(
@@ -786,7 +860,7 @@ class PostmarkWebhookTestCase(TestCase):
             "To": f"draft@{self.user.username}.{settings.CANONICAL_HOST}",
             "Subject": "My Draft Post",
             "TextBody": "This is the content of my draft post.",
-            "Headers": [],
+            "Headers": [self.spf_pass(f'"{self.user.email}"')],
         }
 
         response = self.client.post(
@@ -826,7 +900,7 @@ class PostmarkWebhookTestCase(TestCase):
             "OriginalRecipient": original_recipient,
             "Subject": "Production-shaped Post",
             "TextBody": "Created from a realistic Postmark payload.",
-            "Headers": [],
+            "Headers": [self.spf_pass(f"<{self.user.email}>")],
         }
 
         response = self.client.post(
@@ -850,7 +924,7 @@ class PostmarkWebhookTestCase(TestCase):
             "To": f"post@{bob.username}.{settings.CANONICAL_HOST}",
             "Subject": "Trying to Post to Bob's Blog",
             "TextBody": "This should not be allowed.",
-            "Headers": [],
+            "Headers": [self.spf_pass(self.user.email)],
         }
 
         response = self.client.post(
@@ -876,7 +950,7 @@ class PostmarkWebhookTestCase(TestCase):
             "To": f"post@{non_premium_user.username}.{settings.CANONICAL_HOST}",
             "Subject": "My Post Attempt",
             "TextBody": "This should not create a post.",
-            "Headers": [],
+            "Headers": [self.spf_pass(non_premium_user.email)],
         }
 
         response = self.client.post(
@@ -905,7 +979,7 @@ class PostmarkWebhookTestCase(TestCase):
             "To": f"draft@{non_premium_user.username}.{settings.CANONICAL_HOST}",
             "Subject": "My Draft Attempt",
             "TextBody": "This should not create a draft.",
-            "Headers": [],
+            "Headers": [self.spf_pass(non_premium_user.email)],
         }
 
         response = self.client.post(

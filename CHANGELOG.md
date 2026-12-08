@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Important changes
 
 * Add plain text version of blog post on <post url>.md
+* Post by email now requires the sender to pass SPF for the From address
 
 ### Bugfixes
 

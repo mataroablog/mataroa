@@ -2,6 +2,7 @@ import base64
 import binascii
 import json
 import logging
+import re
 import time
 import uuid
 from collections import defaultdict
@@ -1346,6 +1347,75 @@ def _authenticate_postmark_webhook(request):
     return username_matches and password_matches
 
 
+# Postmark emits a result, an optional explanatory comment, then key=value pairs.
+_SPF_PASS = re.compile(r"pass[ \t\r\n]+(?:\([^()]*\)[ \t\r\n]+)?", re.ASCII | re.I)
+_SPF_PARAMETER = re.compile(
+    r'([a-zA-Z][a-zA-Z0-9_-]*)\s*=\s*("(?:[^"\\]|\\.)*"|[^\s;"()\\]+)\s*(?:;\s*|$)',
+    re.ASCII,
+)
+_SPF_RESULTS = {"fail", "softfail", "neutral", "none", "temperror", "permerror"}
+_LOGGABLE_DOMAIN = re.compile(r"[a-zA-Z0-9.-]{1,253}", re.ASCII)
+
+
+def _sender_spf_failure(header_list, from_email):
+    """
+    Require one SPF result authenticating the visible sender's envelope address.
+    Return None if it does, otherwise a short reason suitable for logging.
+    """
+    # Postmark adds Received-SPF. Its webhook does not document duplicate ordering.
+    results = [
+        header.get("Value")
+        for header in header_list
+        if (header.get("Name") or "").lower() == "received-spf"
+    ]
+    if not results:
+        return "no Received-SPF header"
+    if len(results) > 1:
+        return "multiple Received-SPF headers"
+    if not isinstance(results[0], str):
+        return "malformed Received-SPF"
+
+    value = results[0].strip()
+    result = _SPF_PASS.match(value)
+    if not result:
+        token = value.split(None, 1)[0].lower() if value else ""
+        if token in _SPF_RESULTS:
+            return f"SPF result is {token}"
+        return "malformed Received-SPF"
+
+    fields = {}
+    pos = result.end()
+    while pos < len(value):
+        param = _SPF_PARAMETER.match(value, pos)
+        if not param:
+            return "malformed Received-SPF"
+        key, field = param.groups()
+        key = key.lower()
+        if key in fields:
+            return "malformed Received-SPF"
+        if field.startswith('"'):
+            field = re.sub(r"\\(.)", r"\1", field[1:-1])
+        fields[key] = field
+        pos = param.end()
+
+    if fields.get("identity", "").lower() != "mailfrom":
+        return "SPF identity is not mailfrom"
+    envelope = fields.get("envelope-from", "")
+    if envelope.startswith("<") and envelope.endswith(">"):
+        envelope = envelope[1:-1]
+    local, _, domain = envelope.rpartition("@")
+    from_local, _, from_domain = from_email.rpartition("@")
+    if not (local and domain):
+        return "envelope-from missing"
+    if domain.lower() != from_domain.lower():
+        if _LOGGABLE_DOMAIN.fullmatch(domain):
+            return f"envelope-from domain is {domain.lower()}"
+        return "envelope-from domain does not match From"
+    if local != from_local:
+        return "envelope-from address does not match From"
+    return None
+
+
 @csrf_exempt
 @require_POST
 def postmark_webhook(request):
@@ -1402,6 +1472,12 @@ def postmark_webhook(request):
             message=f"Email: {from_email}\n",
         )
         return HttpResponse(status=500)
+
+    # verify sender before any reply email is sent
+    spf_failure = _sender_spf_failure(header_list, from_email)
+    if spf_failure:
+        logger.warning(f"Post by email rejected for {user.username}: {spf_failure}")
+        return HttpResponse(status=200)
 
     # check if user is premium
     if not user.has_premium_features:
