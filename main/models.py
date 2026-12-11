@@ -7,6 +7,7 @@ import bleach
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.db.models.functions import Length
 from django.urls import reverse
 from django.utils import timezone
 
@@ -189,6 +190,15 @@ class User(AbstractUser):
     @property
     def has_premium_features(self):
         return self.is_premium or self.is_grandfathered
+
+    @property
+    def image_storage_limit_mb(self):
+        return 1000 if self.has_premium_features else 100
+
+    def image_storage_used_bytes(self):
+        return self.image_set.aggregate(total=models.Sum(Length("data"), default=0))[
+            "total"
+        ]
 
     @property
     def has_redirect_features(self):

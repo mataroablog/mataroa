@@ -21,8 +21,9 @@ from django.contrib.sitemaps.views import sitemap as DjSitemapView
 from django.core import mail, signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, TooManyFilesSent
-from django.db.models import Count, Max, Q, Sum
-from django.db.models.functions import Length, TruncDay
+from django.db import transaction
+from django.db.models import Count, Max, Q
+from django.db.models.functions import TruncDay
 from django.http import (
     Http404,
     HttpResponse,
@@ -795,70 +796,57 @@ class ImageList(LoginRequiredMixin, FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["images"] = models.Image.objects.filter(owner=self.request.user)
-
-        # Total quota in MB (decimal, 1MB = 1,000,000 bytes)
-        total_bytes = (
-            models.Image.objects.filter(owner=self.request.user)
-            .aggregate(total=Sum(Length("data")))
-            .get("total")
-            or 0
+        user = self.request.user
+        context["images"] = user.image_set.defer("data")
+        context["storage_used_mb"] = round(
+            user.image_storage_used_bytes() / 1_000_000, 2
         )
-        context["total_quota"] = round(total_bytes / 1_000_000, 2)
         return context
 
     def post(self, request, *args, **kwargs):
         form_class = self.get_form_class()
         try:
             form = self.get_form(form_class)
-            files = request.FILES.getlist("file")
         except TooManyFilesSent:
             messages.error(request, "Too many files uploaded at once.")
             return self.render_to_response(self.get_context_data())
         if form.is_valid():
-            # calculate current total storage used by user
-            user_total_bytes = (
-                models.Image.objects.filter(owner=self.request.user)
-                .aggregate(total=Sum(Length("data")))
-                .get("total")
-                or 0
-            )
-
-            for f in files:
-                name_ext_parts = f.name.rsplit(".", 1)
-                name = name_ext_parts[0].replace(".", "-")
-                self.extension = name_ext_parts[1].casefold()
-                if self.extension == "jpg":
-                    self.extension = "jpeg"
-                data = f.read()
-
-                # check for file limit
-                if len(data) > 1.1 * 1000 * 1000:
-                    form.add_error("file", "File too big. Limit is 1MB.")
-                    return self.form_invalid(form)
-
-                # quota limit 1GB total per user
-                if user_total_bytes + len(data) > 1_000_000_000:
-                    current_usage_mb = user_total_bytes / 1_000_000
-                    form.add_error(
-                        "file",
-                        f"Storage limit exceeded. Limit is 1GB. Currently using {current_usage_mb:.2f}MB.",
-                    )
-                    return self.form_invalid(form)
-
-                self.slug = str(uuid.uuid4())[:8]
-                models.Image.objects.create(
-                    name=name,
-                    data=data,
-                    extension=self.extension,
-                    owner=request.user,
-                    slug=self.slug,
-                )
-                # increment running total for multiple-file uploads
-                user_total_bytes += len(data)
             return self.form_valid(form)
-        else:
+        return self.form_invalid(form)
+
+    @transaction.atomic
+    def form_valid(self, form):
+        files = form.cleaned_data["file"]
+        if any(f.size > 1_100_000 for f in files):
+            form.add_error("file", "File too big. Limit is 1MB.")
             return self.form_invalid(form)
+
+        # Serialize uploads for the same account before measuring its storage.
+        user = models.User.objects.select_for_update().get(pk=self.request.user.pk)
+        used_bytes = user.image_storage_used_bytes()
+        limit_mb = user.image_storage_limit_mb
+        if used_bytes + sum(f.size for f in files) > limit_mb * 1_000_000:
+            form.add_error(
+                "file",
+                f"Storage limit exceeded. Limit is {limit_mb}MB. "
+                f"Currently using {used_bytes / 1_000_000:.2f}MB.",
+            )
+            return self.form_invalid(form)
+
+        for f in files:
+            name, extension = f.name.rsplit(".", 1)
+            self.extension = extension.casefold()
+            if self.extension == "jpg":
+                self.extension = "jpeg"
+            self.slug = str(uuid.uuid4())[:8]
+            models.Image.objects.create(
+                name=name.replace(".", "-"),
+                data=f.read(),
+                extension=self.extension,
+                owner=user,
+                slug=self.slug,
+            )
+        return super().form_valid(form)
 
     def get_success_url(self):
         # if ?raw=true in url, return to image_raw instead of image_list

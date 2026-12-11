@@ -23,7 +23,7 @@
 <section>
     <p>
         <strong>Using:</strong> {{ images|length }} out of 1000 images.
-        {{ total_quota }}MB out of 1000MB.
+        {{ storage_used_mb }}MB out of {{ request.user.image_storage_limit_mb }}MB.
     </p>
 </section>
 

@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
@@ -15,6 +18,67 @@ class ImageCreateTestCase(TestCase):
             self.assertTrue(models.Image.objects.filter(name="vulf").exists())
             self.assertEqual(models.Image.objects.get(name="vulf").extension, "jpeg")
             self.assertIsNotNone(models.Image.objects.get(name="vulf").slug)
+
+
+class ImageStorageQuotaTestCase(TestCase):
+    def setUp(self):
+        self.user = models.User.objects.create(username="alice")
+        self.client.force_login(self.user)
+        self.url = reverse("image_list")
+
+    def test_plan_limits(self):
+        for premium, grandfathered, limit_mb in [
+            (False, False, 100),
+            (True, False, 1000),
+            (False, True, 1000),
+        ]:
+            with self.subTest(premium=premium, grandfathered=grandfathered):
+                self.user.is_premium = premium
+                self.user.is_grandfathered = grandfathered
+                self.user.save()
+                self.assertContains(self.client.get(self.url), f"out of {limit_mb}MB")
+                with patch.object(
+                    models.User,
+                    "image_storage_used_bytes",
+                    return_value=limit_mb * 1_000_000 - 1,
+                ):
+                    response = self.client.post(
+                        self.url, {"file": SimpleUploadedFile("fits.png", b"x")}
+                    )
+                    self.assertEqual(response.status_code, 302)
+                    response = self.client.post(
+                        self.url,
+                        {
+                            "file": [
+                                SimpleUploadedFile(name, b"x")
+                                for name in ("a.png", "b.png")
+                            ]
+                        },
+                    )
+                    self.assertContains(response, f"Limit is {limit_mb}MB.")
+                    self.assertFalse(
+                        self.user.image_set.filter(name__in=["a", "b"]).exists()
+                    )
+
+    def test_over_limit_images_still_served(self):
+        self.client.post(
+            self.url, {"file": SimpleUploadedFile("existing.png", b"existing")}
+        )
+        image = self.user.image_set.get()
+        self.assertEqual(self.user.image_storage_used_bytes(), len(b"existing"))
+        with patch.object(
+            models.User, "image_storage_used_bytes", return_value=110_000_000
+        ):
+            response = self.client.post(
+                self.url + "?raw=true", {"file": SimpleUploadedFile("new.png", b"new")}
+            )
+            self.assertContains(response, "Limit is 100MB.", status_code=400)
+            self.assertEqual(self.user.image_set.count(), 1)
+            response = self.client.get(
+                reverse("image_raw", args=(image.slug, image.extension))
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, b"existing")
 
 
 class ImageCreateAnonTestCase(TestCase):
