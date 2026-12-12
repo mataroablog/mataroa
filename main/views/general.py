@@ -46,7 +46,7 @@ from django.views.generic import (
     UpdateView,
 )
 
-from main import denylist, forms, models, scheme, text_processing
+from main import denylist, dodomain, forms, models, scheme, text_processing
 from main.sitemaps import PageSitemap, PostSitemap, StaticSitemap
 from main.views import billing
 
@@ -257,6 +257,7 @@ class UserUpdate(LoginRequiredMixin, SuccessMessageMixin, UpdateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["CUSTOM_DOMAIN_IP"] = settings.CUSTOM_DOMAIN_IP
+        context["DODOMAIN_ENABLED"] = dodomain.is_enabled()
         return context
 
     def form_valid(self, form):
@@ -283,6 +284,25 @@ class UserUpdate(LoginRequiredMixin, SuccessMessageMixin, UpdateView):
             return self.render_to_response(self.get_context_data(form=form))
 
         return super().form_valid(form)
+
+
+@login_required
+@require_POST
+def custom_domain_connect(request):
+    if not dodomain.is_enabled() or not request.user.custom_domain:
+        raise Http404()
+
+    try:
+        connect_url = dodomain.create_connect_url(
+            request.user.custom_domain,
+            settings.CUSTOM_DOMAIN_IP,
+            request.build_absolute_uri(reverse("user_update")),
+        )
+    except dodomain.DoDomainError as e:
+        messages.error(request, str(e))
+        return redirect("user_update")
+
+    return redirect(connect_url)
 
 
 class UserDelete(LoginRequiredMixin, DeleteView):
