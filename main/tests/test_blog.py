@@ -916,6 +916,54 @@ class PostmarkWebhookTestCase(TestCase):
         self.assertIsNone(post.published_at)
         self.assertEqual(mail.outbox[0].to, ["alice@example.com"])
 
+    def test_postmark_webhook_shared_email_uses_original_recipient(self):
+        second_blog = models.User.objects.create(
+            username="second", email=self.user.email, is_premium=True
+        )
+        response = self.client.post(
+            reverse("postmark_webhook"),
+            data={
+                "From": self.user.email,
+                "To": f"draft@{self.user.username}.{settings.CANONICAL_HOST}",
+                "OriginalRecipient": f"post@{second_blog.username}.{settings.CANONICAL_HOST}",
+                "Subject": "Second blog post",
+                "TextBody": "For the second blog only.",
+                "Headers": [self.spf_pass(self.user.email)],
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        post = models.Post.objects.get()
+        self.assertEqual(post.owner, second_blog)
+        self.assertIsNotNone(post.published_at)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(post.get_proper_url(), mail.outbox[0].body)
+
+    def test_postmark_webhook_ignores_invalid_recipients_before_premium_reply(self):
+        self.user.is_premium = False
+        self.user.save(update_fields=["is_premium"])
+        for recipient in (
+            f"other@alice.{settings.CANONICAL_HOST}",
+            f"post@alice.{settings.CANONICAL_HOST}.example.com",
+            f"draft@unknown.{settings.CANONICAL_HOST}",
+        ):
+            with self.subTest(recipient=recipient):
+                response = self.client.post(
+                    reverse("postmark_webhook"),
+                    data={
+                        "From": self.user.email,
+                        "To": recipient,
+                        "Subject": "Wrong recipient",
+                        "TextBody": "Ignore this message.",
+                        "Headers": [self.spf_pass(self.user.email)],
+                    },
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(models.Post.objects.exists())
+                self.assertEqual(len(mail.outbox), 0)
+
     def test_postmark_webhook_cannot_post_to_another_users_blog(self):
         bob = models.User.objects.create(username="bob", email="bob@example.com")
 
@@ -969,13 +1017,13 @@ class PostmarkWebhookTestCase(TestCase):
         self.assertIn("https://mataroa.blog/billing/overview/", mail.outbox[0].body)
 
     def test_postmark_webhook_non_premium_user_cannot_create_draft(self):
-        """Non-premium users should receive a subscribe email when trying to create a draft."""
+        """Sharing an email with a premium blog does not grant premium features."""
         non_premium_user = models.User.objects.create(
-            username="freemium", email="freemium@example.com", is_premium=False
+            username="freemium", email=self.user.email, is_premium=False
         )
 
         data = {
-            "From": "freemium@example.com",
+            "From": non_premium_user.email,
             "To": f"draft@{non_premium_user.username}.{settings.CANONICAL_HOST}",
             "Subject": "My Draft Attempt",
             "TextBody": "This should not create a draft.",
@@ -993,5 +1041,5 @@ class PostmarkWebhookTestCase(TestCase):
         self.assertFalse(models.Post.objects.exists())
         # subscribe to premium email sent
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, ["freemium@example.com"])
+        self.assertEqual(mail.outbox[0].to, [non_premium_user.email])
         self.assertIn("premium feature", mail.outbox[0].body.lower())

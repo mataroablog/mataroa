@@ -1449,17 +1449,18 @@ def postmark_webhook(request):
             message_id = text_processing.sanitize_text(header.get("Value") or "")
             break
 
-    # get user if exists
+    # The recipient identifies the blog when multiple users share an email.
+    email_prefix, _, domain = to_email.partition("@")
+    if email_prefix not in ("post", "draft"):
+        return HttpResponse(status=200)
+    username, _, host = domain.partition(".")
+    if not username or host != settings.CANONICAL_HOST:
+        return HttpResponse(status=200)
+
     try:
-        user = models.User.objects.get(email=from_email)
+        user = models.User.objects.get(username=username, email=from_email)
     except models.User.DoesNotExist:
         return HttpResponse(status=200)
-    except models.User.MultipleObjectsReturned:
-        mail.mail_admins(
-            subject="Multiple users with same email in inbound post",
-            message=f"Email: {from_email}\n",
-        )
-        return HttpResponse(status=500)
 
     # verify sender before any reply email is sent
     spf_failure = _sender_spf_failure(header_list, from_email)
@@ -1483,16 +1484,6 @@ def postmark_webhook(request):
             headers=extra_headers,
         )
         email.send()
-        return HttpResponse(status=200)
-
-    # check inbound host
-    to_email_parts = to_email.rsplit("@", 1)
-    if len(to_email_parts) != 2:
-        return HttpResponse(status=200)
-    email_prefix = to_email_parts[0]
-    if email_prefix not in ("post", "draft"):
-        return HttpResponse(status=200)
-    if to_email_parts[1] != user.username + "." + settings.CANONICAL_HOST:
         return HttpResponse(status=200)
 
     # determine if post should be published or saved as draft
