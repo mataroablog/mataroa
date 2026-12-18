@@ -9,8 +9,8 @@
     <h1>Moderation Activity</h1>
 </main>
 
-<section class="moderation-content" style="max-width: 540px;">
-    <div style="display: grid; grid-template-columns: 1fr; gap: 16px;">
+<section class="moderation-content">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); gap: 16px;">
         <div>
             <strong>New users (daily, last 20 shown)</strong>
             <svg version="1.1" viewBox="0 0 {{ chart_new_users_daily_width }} 112" xmlns="http://www.w3.org/2000/svg" class="analytics-chart">
@@ -113,7 +113,7 @@
     </div>
 
     <h3 style="margin-top: 24px;">Cumulative</h3>
-    <div style="display: grid; grid-template-columns: 1fr; gap: 16px;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); gap: 16px;">
         <div>
             <strong>Users (daily cumulative)</strong>
             <ul>

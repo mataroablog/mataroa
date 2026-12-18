@@ -1,0 +1,5 @@
+<details class="inbox-preview" data-preview-url="{% url 'moderation_inbox_preview' item.kind item.id %}">
+    <summary>{{ item.title }} · {{ item.kind }} and image options</summary>
+    <div class="inbox-preview-content"></div>
+</details>
+<p>{{ item.excerpt|truncatechars:220 }}</p>

@@ -1,0 +1,125 @@
+<script>
+(() => {
+    const bar = document.getElementById('review-bar');
+    const all = document.getElementById('review-all');
+    const error = document.getElementById('review-error');
+    const boxes = () => [...document.querySelectorAll('.review-select')];
+    const totals = rows => ['posts', 'pages', 'images', 'comments'].map(key =>
+        rows.reduce((sum, row) => sum + Number(row[key]), 0).toLocaleString() + ' ' + key
+    ).join(' · ');
+    const selected = () => boxes().filter(box => box.checked);
+    let anchor;
+    let preparing = false;
+
+    function update() {
+        if (!bar) return;
+        const checked = selected();
+        const count = checked.length;
+        const size = boxes().length;
+        all.checked = size > 0 && count === size;
+        all.indeterminate = count > 0 && count < size;
+        const submit = bar.querySelector('[type=submit]');
+        submit.disabled = !count || preparing;
+        submit.textContent = preparing ? 'Checking selection…' : 'Delete ' + count + ' selected…';
+        document.getElementById('review-count').textContent =
+            count + ' of ' + size + ' eligible selected · ' + totals(checked.map(box => box.dataset));
+    }
+
+    document.querySelector('.review-table').addEventListener('click', async event => {
+        const target = event.target;
+        if (target.matches('.review-select')) {
+            const list = boxes();
+            if (event.shiftKey && list.includes(anchor)) {
+                const start = list.indexOf(anchor), end = list.indexOf(target);
+                list.slice(Math.min(start, end), Math.max(start, end) + 1)
+                    .forEach(box => box.checked = target.checked);
+            }
+            anchor = target;
+            update();
+        }
+        if (target.matches('.review-inspect')) {
+            const row = document.getElementById(target.getAttribute('aria-controls'));
+            row.hidden = !row.hidden;
+            target.setAttribute('aria-expanded', String(!row.hidden));
+            target.textContent = row.hidden ? 'Inspect' : 'Close';
+            if (row.hidden || row.dataset.loaded) return;
+            row.dataset.loaded = 'loading';
+            const cell = row.cells[0];
+            cell.textContent = 'Loading…';
+            try {
+                const response = await fetch(target.dataset.url);
+                if (!response.ok || response.redirected) throw new Error();
+                cell.innerHTML = await response.text();
+                row.dataset.loaded = 'yes';
+            } catch {
+                delete row.dataset.loaded;
+                cell.textContent = 'Preview unavailable. Close and reopen to retry.';
+            }
+        }
+        if (target.matches('[data-dismiss]')) {
+            if (preparing) return;
+            target.disabled = true;
+            const body = new URLSearchParams({
+                queue: 'leaks', revision: target.dataset.revision, action: target.value,
+                csrfmiddlewaretoken: document.querySelector('[name=csrfmiddlewaretoken]').value,
+            });
+            try {
+                const response = await fetch(target.dataset.dismiss, {method: 'POST', body});
+                if (!response.ok || response.redirected) throw new Error();
+                await response.json();
+                target.closest('tbody').remove();
+                update();
+            } catch {
+                target.disabled = false;
+                target.textContent = 'Could not update. Reload to review.';
+            }
+        }
+    });
+    if (!bar) return;
+
+    function toggle(checked) {
+        boxes().forEach(box => box.checked = checked);
+        anchor = null;
+        update();
+    }
+    all.addEventListener('change', () => toggle(all.checked));
+    bar.querySelector('[value=all]').addEventListener('click', () => toggle(true));
+    bar.querySelector('[value=none]').addEventListener('click', () => toggle(false));
+    bar.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (preparing || !selected().length) return;
+        const ids = selected().map(box => box.value).join(',');
+        const body = new FormData(bar);
+        body.set('ids', ids);
+        preparing = true;
+        update();
+        error.textContent = '';
+        try {
+            const response = await fetch(bar.action, {method: 'POST', body});
+            if (!response.ok || response.redirected) throw new Error('Review expired or blogs changed. Reload the page.');
+            const data = await response.json();
+            if (ids !== selected().map(box => box.value).join(',')) {
+                throw new Error('Selection changed. Review it and try again.');
+            }
+            const form = document.getElementById('campaign-run');
+            form.action = data.action;
+            form.dispatchEvent(new Event('prepared'));
+            document.getElementById('review-detail').href = data.detail;
+            document.getElementById('review-question').textContent =
+                'Permanently delete ' + data.totals.blogs + (data.totals.blogs === 1 ? ' blog?' : ' blogs?');
+            const kept = boxes().length - selected().length;
+            document.getElementById('review-impact').textContent = totals([data.totals])
+                + ' · ' + kept + ' unchecked · ' + data.totals.excluded_changed + ' excluded after rechecking';
+            document.getElementById('review-confirm').showModal();
+        } catch (problem) {
+            error.textContent = problem.message;
+            error.scrollIntoView({block: 'center'});
+        } finally {
+            preparing = false;
+            update();
+        }
+    });
+    update();
+    window.addEventListener('pageshow', update);
+})();
+</script>

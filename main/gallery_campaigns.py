@@ -93,25 +93,48 @@ def match(body, own_domains=()):
         except ValueError:
             continue
     tracked = any("mataroa" in link[2].get("f", []) for _, link in thumbnails)
-    # Changed destinations need both the distinctive button and tracked thumbnails.
-    # Missing image-count wording needs the same additional corroboration.
+    # Some variants send the heading to an image host but still send multiple
+    # thumbnails to the audited campaign paths. Never trust an image host alone.
+    known_targets = [
+        link[0]
+        for _, link in thumbnails
+        if (link[0], link[1].rstrip("/")) in KNOWN_DESTINATIONS
+    ]
+    rotated = curated and len(known_targets) >= 2
     regular = len(thumbnails) >= 2 and ((curated and known) or (button and tracked))
     single_preview = known and button and tracked
-    if not (regular or single_preview):
+    if not (regular or single_preview or rotated):
         return None
     return {
-        "domains": sorted({link[0] for link in links}),
+        "domains": sorted({link[0] for link in links}.union(known_targets)),
         "signals": [
             name
             for name, yes in (
                 ("Gallery image-count wording", curated),
                 ("Known gallery destination", known),
+                (
+                    "Multiple thumbnails link to known campaign paths",
+                    rotated and not known,
+                ),
                 ("Matching gallery button", button),
                 ("Mataroa referral tracking on thumbnails", tracked),
             )
             if yes
         ],
     }
+
+
+def exception_pattern(body):
+    """Group unmatched gallery layouts for inspection, never for deletion."""
+    source = visible_source(body or "")
+    if not CURATED.search(source):
+        return "Other writing or layout"
+    if not LINKED_IMAGE.search(source):
+        return "Image count without linked previews"
+    for url in GALLERY_LINK.findall(source):
+        if link := destination(url):
+            return "Gallery link to " + link[0][:220]
+    return "Linked previews without a gallery destination"
 
 
 def example(row, kind, markers=None):
@@ -153,6 +176,7 @@ def scan_archives(owners):
             "matched": 0,
             "example": None,
             "counterexample": None,
+            "exceptions": Counter(),
             "domains": Counter(),
         }
         for pk in candidates
@@ -174,8 +198,11 @@ def scan_archives(owners):
                 result["domains"].update(markers["domains"])
                 if result["example"] is None:
                     result["example"] = example(row, kind, markers)
-            elif result["counterexample"] is None:
-                result["counterexample"] = example(row, kind)
+            else:
+                pattern = exception_pattern(row["body"])
+                result["exceptions"][pattern] += 1
+                if result["counterexample"] is None:
+                    result["counterexample"] = example(row, kind)
     return {pk: result for pk, result in results.items() if result["matched"]}
 
 
@@ -196,6 +223,7 @@ def campaign(result, total):
         "strong": complete and matched == total and matched >= 2,
         "example": result["example"],
         "counterexample": result["counterexample"],
+        "exceptions": dict(result.get("exceptions", Counter()).most_common(20)),
         "domains": [
             {"domain": domain, "count": count}
             for domain, count in result["domains"].most_common(20)
