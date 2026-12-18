@@ -21,10 +21,16 @@ from django.db.models.functions import (
 from django.utils import timezone
 
 from main import blog_classification as classification
-from main import gallery_campaigns, models, moderation_campaigns, support_impersonation
+from main import (
+    gallery_campaigns,
+    leak_review,
+    models,
+    moderation_campaigns,
+    support_impersonation,
+)
 from main.views.moderation_inbox import ContentPreview
 
-VERSION = 5
+VERSION = 6
 THRESHOLD = 50
 HEAD_LENGTH = 8000
 TAIL_LENGTH = 4000
@@ -130,7 +136,7 @@ def metadata(owners):
 def owner_queryset():
     return (
         models.User.objects.order_by("pk")
-        .only("pk", "username", "custom_domain", "redirect_domain")
+        .only("pk", "username", "blog_title", "custom_domain", "redirect_domain")
         .annotate(
             byline_hash=MD5(
                 Coalesce("blog_byline", Value("", output_field=TextField()))
@@ -161,6 +167,7 @@ def source_signature(owner, stats):
         [
             VERSION,
             owner.username,
+            owner.blog_title,
             owner.custom_domain,
             owner.redirect_domain,
             owner.byline_hash,
@@ -215,7 +222,7 @@ def sample_batch(model, owners, stats, archive_size):
             tail=Right("body", TAIL_LENGTH),
             chars=Length(Coalesce("body", Value("", output_field=TextField()))),
         )
-        .values("pk", "owner_id", "title", "head", "tail", "chars")
+        .values("pk", "owner_id", "title", "slug", "head", "tail", "chars")
     ):
         grouped[row["owner_id"]].append(row)
     return grouped
@@ -238,7 +245,7 @@ def template_key(text, title):
     return digest(text) if len(text) >= 80 else ""
 
 
-def analyze(owner, posts, pages, stats, busiest):
+def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
     base_url = owner.blog_absolute_url
     own = {
         hostname(base_url),
@@ -248,11 +255,20 @@ def analyze(owner, posts, pages, stats, busiest):
     domains, templates = Counter(), Counter()
     lengths, examples = [], []
     campaign_items = []
+    samples = []
     linked = thin = backlinks = calls_to_action = 0
     titles = Counter()
     for kind, rows in (("post", posts), ("page", pages)):
         for row in rows:
             preview = LinkPreview(body_source(row), base_url, own)
+            signals = leak_review.signals(
+                row["title"],
+                preview.text,
+                row["slug"],
+                len(preview.images),
+                preview.linked_images,
+            )
+            samples.append(signals)
             lengths.append(row["chars"])
             domains.update(preview.outbound)
             linked += bool(preview.outbound)
@@ -288,6 +304,7 @@ def analyze(owner, posts, pages, stats, busiest):
                     "excerpt": preview.text[:500],
                     "domains": sorted(preview.outbound)[:10],
                     "categories": sorted(labels),
+                    "leak_terms": sorted(signals.get("terms", [])),
                     "support": support,
                     "weight": int(preview.backlink) * 4
                     + int(is_thin) * 2
@@ -435,12 +452,36 @@ def analyze(owner, posts, pages, stats, busiest):
         "examples": selected,
         "templates": sorted(templates)[:20],
     }
+    if gallery:
+        evidence["campaign"] = gallery_campaigns.campaign(gallery, total)
+        evidence["category_reasons"]["gallery_promotion"] = (
+            f"Automated gallery promotion template in {gallery['matched']} "
+            f"of {total} posts and pages; full archive checked."
+        )
+    samples.append(
+        leak_review.signals(owner.blog_title or "", profile.text, owner.username)
+    )
+    samples.extend(signals for name, signals in filenames)
+    review = leak_review.classify(evidence, samples, busiest, repeated or templated)
+    if review:
+        review["examples"] = sorted(
+            examples,
+            key=lambda e: (
+                "Leaks" in e["leak_terms"],
+                bool(e["leak_terms"]),
+                e["weight"],
+            ),
+            reverse=True,
+        )[:5]
+        review["filenames"] = [name for name, _ in filenames]
+        evidence["leaks"] = review
     return score, evidence
 
 
 def baseline(score, evidence):
     return {
         "score": score,
+        "leak_score": evidence.get("leaks", {}).get("score", 0),
         "categories": sorted(evidence.get("category_reasons", {})),
         "total": evidence.get("posts", 0) + evidence.get("pages", 0),
         "domains": sorted(d["domain"] for d in evidence.get("domains", [])),
@@ -453,6 +494,7 @@ def substantial_change(old, new):
     return (
         bool(set(new["categories"]) - set(old.get("categories", [])))
         or new["score"] >= old.get("score", 0) + 20
+        or new.get("leak_score", 0) >= old.get("leak_score", 0) + 20
         or new["total"] >= old.get("total", 0) + max(5, old.get("total", 0) // 10)
         or bool(set(new["domains"]) - set(old.get("domains", [])))
         or bool(set(new["profile_domains"]) - set(old.get("profile_domains", [])))
@@ -465,6 +507,15 @@ def scan_batch(owners):
     galleries = gallery_campaigns.scan_archives(owners)
     posts = sample_batch(models.Post, changed, stats["post"], 8)
     pages = sample_batch(models.Page, changed, stats["page"], 4)
+    filenames = defaultdict(list)
+    for owner_id, name in (
+        models.Image.objects.filter(owner_id__in=stats["image"])
+        .order_by("-pk")
+        .values_list("owner_id", "name")
+        .iterator()
+    ):
+        if len(filenames[owner_id]) < 5 and (signals := leak_review.signals(name, "")):
+            filenames[owner_id].append((name, signals))
     busiest = defaultdict(int)
     for row in (
         models.Post.objects.filter(owner__in=changed)
@@ -485,18 +536,9 @@ def scan_batch(owners):
             pages.get(owner.pk, []),
             stats,
             busiest[owner.pk],
+            galleries.get(owner.pk),
+            filenames[owner.pk],
         )
-        if owner.pk in galleries:
-            total = sum(
-                stats[k].get(owner.pk, {}).get("count", 0) for k in ("post", "page")
-            )
-            evidence["campaign"] = gallery_campaigns.campaign(
-                galleries[owner.pk], total
-            )
-            evidence["category_reasons"]["gallery_promotion"] = (
-                f"Automated gallery promotion template in {galleries[owner.pk]['matched']} "
-                f"of {total} posts and pages; full archive checked."
-            )
         with transaction.atomic():
             # A blog may have been deleted while its sample was being analyzed.
             if not models.User.objects.filter(pk=owner.pk).select_for_update().exists():
@@ -510,6 +552,7 @@ def scan_batch(owners):
                 finding.dismissed_at
                 and (
                     score >= THRESHOLD
+                    or "leaks" in evidence
                     or "pornography" in evidence["category_reasons"]
                     or "gambling" in evidence["category_reasons"]
                     or "gallery_promotion" in evidence["category_reasons"]
@@ -536,6 +579,9 @@ def scan_batch(owners):
             groups += [("domain", d) for d in evidence["profile_domains"]]
             groups += [("template", key) for key in evidence["templates"]]
             groups += [("category", key) for key in evidence["category_reasons"]]
+            if review := evidence.get("leaks"):
+                groups.append(("leaks", review["queue"]))
+                groups += [("exception", key) for key in campaign.get("exceptions", {})]
             models.PromotionalSpamGroup.objects.bulk_create(
                 [
                     models.PromotionalSpamGroup(finding=finding, kind=kind, key=key)
