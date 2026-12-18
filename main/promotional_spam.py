@@ -464,7 +464,7 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
     samples.extend(signals for name, signals in filenames)
     review = leak_review.classify(evidence, samples, busiest, repeated or templated)
     if review:
-        review["examples"] = sorted(
+        ranked = sorted(
             examples,
             key=lambda e: (
                 "Leaks" in e["leak_terms"],
@@ -473,6 +473,10 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
             ),
             reverse=True,
         )[:5]
+        review["examples"] = [
+            {key: item[key] for key in ("kind", "id", "title", "excerpt")}
+            for item in ranked
+        ]
         review["filenames"] = [name for name, _ in filenames]
         evidence["leaks"] = review
     return score, evidence
@@ -494,7 +498,7 @@ def substantial_change(old, new):
     return (
         bool(set(new["categories"]) - set(old.get("categories", [])))
         or new["score"] >= old.get("score", 0) + 20
-        or new.get("leak_score", 0) >= old.get("leak_score", 0) + 20
+        or ("leak_score" in old and new.get("leak_score", 0) >= old["leak_score"] + 20)
         or new["total"] >= old.get("total", 0) + max(5, old.get("total", 0) // 10)
         or bool(set(new["domains"]) - set(old.get("domains", [])))
         or bool(set(new["profile_domains"]) - set(old.get("profile_domains", [])))
@@ -581,6 +585,11 @@ def scan_batch(owners):
             groups += [("category", key) for key in evidence["category_reasons"]]
             if review := evidence.get("leaks"):
                 groups.append(("leaks", review["queue"]))
+                groups += [
+                    ("gallery_domain", d["domain"])
+                    for d in campaign.get("domains", [])
+                    if len(d["domain"]) <= 253
+                ]
                 groups += [("exception", key) for key in campaign.get("exceptions", {})]
             models.PromotionalSpamGroup.objects.bulk_create(
                 [

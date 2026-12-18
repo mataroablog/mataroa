@@ -1,6 +1,6 @@
 from django.test import TestCase
 
-from main import gallery_campaigns, models
+from main import gallery_campaigns, models, promotional_spam
 from main.tests.test_gallery_campaigns import KNOWN
 from main.tests.test_moderation_campaigns import GALLERY, posts
 from main.tests.test_promotional_spam import scan
@@ -26,6 +26,13 @@ class LeakSignalsTest(TestCase):
             ],
         )
         self.assertIsNone(self.review())
+
+    def test_existing_dismissals_survive_the_new_scoring_rule(self):
+        baseline = promotional_spam.baseline(0, {})
+        changed = {**baseline, "leak_score": 30}
+        self.assertTrue(promotional_spam.substantial_change(baseline, changed))
+        del baseline["leak_score"]
+        self.assertFalse(promotional_spam.substantial_change(baseline, changed))
 
     def test_obfuscated_terms_repeated_layout_names_and_burst(self):
         for i in range(20):

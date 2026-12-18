@@ -1,6 +1,7 @@
 <script>
     const campaignForm = document.getElementById('campaign-run');
     if (campaignForm) {
+        const dialog = campaignForm.closest('dialog');
         const progress = document.getElementById('campaign-progress');
         const last = document.getElementById('campaign-last');
         const submit = campaignForm.querySelector('button[type="submit"]');
@@ -9,6 +10,19 @@
         let running = false;
         let paused = false;
         let cancelled = false;
+        if (dialog) {
+            dialog.addEventListener('cancel', event => {
+                event.preventDefault();
+                if (!running) cancel.click();
+            });
+            campaignForm.addEventListener('prepared', () => {
+                cancelled = false;
+                campaignForm.dataset.confirmed = 'false';
+                submit.disabled = cancel.disabled = false;
+                submit.textContent = 'Confirm deletion';
+                progress.textContent = last.textContent = '';
+            });
+        }
         async function send(action) {
             const response = await fetch(campaignForm.action, {
                 method: 'POST',
@@ -25,11 +39,15 @@
         cancel.addEventListener('click', async () => {
             paused = true;
             cancel.disabled = true;
+            submit.disabled = true;
             try {
                 await send('cancel');
                 cancelled = true;
-                submit.disabled = true;
                 last.textContent = 'Cancelled. Remaining accounts will not be deleted.';
+                if (dialog && !running) {
+                    if (campaignForm.dataset.confirmed === 'true') location.reload();
+                    else dialog.close();
+                }
             } catch (error) {
                 last.textContent = error.message;
                 cancel.disabled = false;
@@ -39,11 +57,14 @@
             event.preventDefault();
             if (running || cancelled) return;
             const confirming = campaignForm.dataset.confirmed !== 'true';
-            if (confirming && !campaignForm.querySelector('[name="acknowledge"]').checked) return;
-            if (confirming && !window.confirm(`Permanently delete the ${campaignForm.dataset.count} accounts in this saved selection? This cannot be undone.`)) return;
+            if (confirming && !dialog) {
+                if (!campaignForm.querySelector('[name="acknowledge"]').checked) return;
+                if (!window.confirm(`Permanently delete the ${campaignForm.dataset.count} accounts in this saved selection? This cannot be undone.`)) return;
+            }
             running = true;
             paused = false;
             submit.disabled = true;
+            if (dialog) cancel.disabled = true;
             pause.hidden = false;
             pause.disabled = false;
             try {
@@ -56,6 +77,14 @@
                     if (data.finished || data.cancelled) {
                         cancelled = true;
                         last.textContent = data.finished ? 'Finished. Reload to see all account outcomes.' : 'Cancelled.';
+                        if (dialog) {
+                            running = false;
+                            if (data.finished && campaignForm.dataset.next) {
+                                location.assign(campaignForm.dataset.next);
+                            } else {
+                                location.assign(document.getElementById('review-detail').href);
+                            }
+                        }
                         break;
                     }
                 }
@@ -65,7 +94,8 @@
                 running = false;
                 pause.hidden = true;
                 submit.disabled = cancelled;
-                submit.textContent = 'Resume deletion';
+                if (dialog) cancel.disabled = cancelled;
+                submit.textContent = campaignForm.dataset.confirmed === 'true' ? 'Resume deletion' : 'Confirm deletion';
             }
         });
         window.addEventListener('beforeunload', event => {

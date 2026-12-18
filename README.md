@@ -748,6 +748,19 @@ or pause/resume via the saved selection. Progress is saved, new members are neve
 added, and protected or changed accounts are skipped. Unconfirmed selections expire
 after one hour; confirmed selections expire after 24 hours. Rules never delete blogs.
 
+Suspected leaks at `/moderation/leaks/` ranks possible redistribution using sampled
+text, slugs, upload filenames, repeated gallery layouts and publishing patterns.
+Scores are points for review. They cannot establish copyright ownership or consent.
+Inspect a row for the score breakdown and examples. On Weaker matches, filter by
+exception to review common layouts outside the campaign. Image previews are opt-in.
+
+Each page is a separate batch of 100 to 1,000 blogs (default 500). Only strong,
+corroborated gallery matches start selected. Untick blogs to keep them, or shift-click
+to change a range. Changing filters starts a fresh selection. Delete selected opens
+a confirmation with the exact totals and a link to the saved selection. Keep the
+page open to process the batch and advance to the next one. Dismissing a finding
+also dismisses it in Blog classifications until substantial new evidence appears.
+
 The gambling overview at `/moderation/gambling/` summarizes blogs labelled gambling:
 recommendations, signups by month, destination brands and domains (shared hosts listed
 separately), campaigns, blogs still posting and the most viewed. Searching a brand or

@@ -72,6 +72,7 @@ def review_signature(finding):
             finding.dismissed_at,
             finding.evidence.get("category_reasons", {}),
             finding.evidence.get("campaign", {}),
+            finding.evidence.get("leaks", {}),
         ]
     )
 

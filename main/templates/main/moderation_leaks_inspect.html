@@ -1,0 +1,37 @@
+<div class="review-detail">
+    <div>
+        <strong>{{ finding.owner.username }}{% if finding.owner.blog_title %} — {{ finding.owner.blog_title }}{% endif %}</strong>
+        {% if finding.owner.moderation_protection %}Protected · {{ finding.owner.moderation_protection }}{% endif %}
+        <p>
+            <a href="{{ finding.owner.blog_absolute_url }}" target="_blank" rel="noopener noreferrer">Blog ↗</a> ·
+            <a href="{% url 'moderation_post_inspect' finding.owner_id %}" target="_blank" rel="noopener">All posts</a> ·
+            <a href="{% url 'admin:main_user_change' finding.owner_id %}" target="_blank" rel="noopener">Account</a>
+            <button type="button" data-dismiss="{% url 'moderation_spam_dismiss' finding.owner_id %}" data-revision="{{ finding.source_signature }}" value="{% if finding.dismissed_at %}restore{% else %}dismiss{% endif %}">{% if finding.dismissed_at %}Restore{% else %}Dismiss{% endif %}</button>
+        </p>
+        {% for reason in review.reasons %}<div>+{{ reason.points }} {{ reason.reason }}</div>{% endfor %}
+        <p>{{ review.terms|join:', ' }}</p>
+        {% if review.filenames %}<p>Uploads · {{ review.filenames|join:', ' }}</p>{% endif %}
+        {% for domain in campaign.domains %}{{ domain.domain }} ({{ domain.count }}) {% endfor %}
+        {% for domain in finding.evidence.domains %}{{ domain.domain }} ({{ domain.count }}) {% endfor %}
+        {{ finding.evidence.profile_domains|join:', ' }}
+        <details class="inbox-preview" data-preview-url="{% url 'moderation_inbox_preview' 'profile' finding.owner_id %}">
+            <summary>Profile and uploads</summary>
+            <div class="inbox-preview-content"></div>
+        </details>
+    </div>
+    <div>
+        {% if campaign.counterexample %}
+        <strong>Outside the pattern</strong>
+        {% include 'partials/moderation_leak_sample.html' with item=campaign.counterexample %}
+        {% for pattern, count in campaign.exceptions.items %}<div>{{ pattern }} ({{ count }})</div>{% endfor %}
+        {% endif %}
+        {% if campaign.example %}
+        <strong>Campaign match</strong>
+        {% include 'partials/moderation_leak_sample.html' with item=campaign.example %}
+        {% endif %}
+        <strong>Samples · {{ finding.evidence.sampled }} checked for keywords</strong>
+        {% for item in review.examples %}
+            {% include 'partials/moderation_leak_sample.html' %}
+        {% endfor %}
+    </div>
+</div>

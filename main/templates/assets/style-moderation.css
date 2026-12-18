@@ -21,6 +21,11 @@ main > form[method="get"] > p {
     max-width: 100%;
 }
 
+main > form[method="get"] label,
+.review-queue .filterbar details {
+    margin: 0;
+}
+
 main > form[method="get"] input[type="text"] {
     display: inline-block;
     max-width: 100%;
@@ -421,4 +426,118 @@ button {
 .bulk-bar button:disabled {
     cursor: default;
     opacity: 0.5;
+}
+
+/* Page-scoped moderation review */
+.review-queue {
+    font-size: 0.875rem;
+}
+
+.review-queue h1 {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 1.375rem;
+}
+
+.review-tools {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 12px 0;
+}
+
+.review-queue [aria-current] {
+    color: inherit;
+    font-weight: bold;
+    border-bottom: 2px solid var(--link-color);
+}
+
+.review-queue summary, .review-inspect {
+    color: var(--link-color);
+    cursor: pointer;
+}
+
+.review-queue summary {
+    padding: 3px 6px;
+}
+
+.review-queue select, .review-queue input[type="search"] {
+    max-width: 100%;
+    padding: 4px;
+}
+
+.review-queue input[type="submit"] {
+    padding: 4px 12px;
+}
+
+.review-table {
+    table-layout: fixed;
+    margin-top: 12px;
+    min-width: 60rem;
+}
+
+.review-table .check { width: 22px; }
+.review-table .account { width: 15%; }
+.review-table .number { width: 50px; }
+.review-table .matches { width: 74px; }
+.review-table .joined { width: 86px; }
+.review-table .domain { width: 16%; }
+.review-table .inspect { width: 64px; }
+
+.review-table tbody:nth-of-type(even) {
+    background: var(--airy-grey-color);
+}
+
+.review-table tr:first-child td {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.review-inspect {
+    border: 0;
+    background: transparent;
+    padding: 0;
+}
+
+.review-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 24px;
+    padding: 12px;
+}
+
+.review-detail p {
+    margin: 4px 0 12px;
+}
+
+.review-queue .bulk-bar {
+    padding: 10px 0;
+}
+
+.review-queue .button-delete {
+    margin-left: auto;
+    color: light-dark(#ae1515, #ff9999);
+}
+
+#review-confirm {
+    max-width: min(32rem, 85vw);
+    border: 1px solid var(--dark-grey-color);
+}
+
+#review-confirm::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+#review-confirm button {
+    padding: 6px 12px;
+}
+
+@media (max-width: 64rem) {
+    .review-scroll {
+        overflow-x: auto;
+        max-height: 65vh;
+    }
 }

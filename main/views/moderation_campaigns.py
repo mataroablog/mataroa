@@ -7,6 +7,7 @@ from django.db.models import Count, IntegerField, Q, Sum
 from django.db.models.functions import Cast
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
@@ -194,13 +195,17 @@ def prepare(request, key):
     )
 
 
-def create_selection(reviewer, title, candidates, campaign_key=""):
+def create_selection(reviewer, title, candidates, campaign_key="", *, reviewed=None):
     """Freeze the candidates' owner IDs into a selection awaiting confirmation.
 
     Without a campaign_key, deletion still re-checks protection, content and the
     classification (categories and dismissal) captured here.
     """
-    ids = list(candidates.order_by("owner_id").values_list("owner_id", flat=True))
+    ids = (
+        sorted(reviewed)
+        if reviewed is not None
+        else list(candidates.order_by("owner_id").values_list("owner_id", flat=True))
+    )
     if not ids:
         return HttpResponse("No eligible accounts. Review again.", status=409)
     # Freeze IDs first. Later additions to the group cannot enter this selection.
@@ -224,7 +229,12 @@ def create_selection(reviewer, title, candidates, campaign_key=""):
             totals["excluded_changed"] += len(owner_ids) - len(owners)
             for owner in owners:
                 finding = current[owner.pk]
-                if scanner.source_signature(owner, stats) != finding.source_signature:
+                if scanner.source_signature(
+                    owner, stats
+                ) != finding.source_signature or (
+                    reviewed is not None
+                    and reviewed[owner.pk] != deletion.review_signature(finding)
+                ):
                     totals["excluded_changed"] += 1
                     continue
                 rows.append(
@@ -251,6 +261,14 @@ def create_selection(reviewer, title, candidates, campaign_key=""):
         selected_ids = selection.items.values_list("owner_id_snapshot", flat=True)
         selection.examples = examples(candidates.filter(owner_id__in=selected_ids))
         selection.save(update_fields=["totals", "examples"])
+    if reviewed is not None:
+        return JsonResponse(
+            {
+                "totals": selection.totals,
+                "action": reverse("moderation_campaign_action", args=[selection.pk]),
+                "detail": reverse("moderation_campaign_selection", args=[selection.pk]),
+            }
+        )
     return redirect("moderation_campaign_selection", selection_id=selection.pk)
 
 
