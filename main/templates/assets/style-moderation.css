@@ -1,11 +1,61 @@
 /* general */
+body {
+    padding-inline: clamp(8px, 2vw, 24px);
+}
+
+main, section, nav, aside {
+    max-width: none;
+    padding-inline: 0;
+    overflow-wrap: anywhere;
+}
+
+main > form[method="get"], .filterbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+main > form[method="get"] > p {
+    margin: 4px 0;
+    max-width: 100%;
+}
+
+main > form[method="get"] input[type="text"] {
+    display: inline-block;
+    max-width: 100%;
+    width: 18rem;
+}
+
+table {
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--light-grey-color);
+    text-align: left;
+}
+
+th, td {
+    padding: 5px 8px;
+}
+
+tbody tr:hover {
+    background: color-mix(in srgb, var(--link-color) 10%, transparent);
+}
+
 img {
     width: 100%;
 }
 
 /* buttons */
 button {
-    background: white;
+    background: var(--airy-grey-color);
+    color: inherit;
     border: 1px solid darkgrey;
     cursor: pointer;
 }
@@ -83,7 +133,12 @@ button {
 .moderation-content {
     max-width: 100%;
     margin-bottom: 32px;
-    overflow: auto;
+}
+
+@media (max-width: 64rem) {
+    .moderation-content {
+        overflow-x: auto;
+    }
 }
 
 .moderation-content-row {
@@ -229,7 +284,6 @@ button {
 
 /* content inbox */
 .moderation-inbox {
-    max-width: 64rem;
     overflow-wrap: anywhere;
 }
 
@@ -321,7 +375,7 @@ button {
 
 /* bulk selection */
 .bulk-content {
-    padding: 0 8px;
+    padding: 0;
 }
 
 .bulk-table th,
@@ -345,6 +399,7 @@ button {
 .bulk-bar {
     position: sticky;
     bottom: 0;
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     gap: 8px 16px;

@@ -22,7 +22,7 @@
 
         <style>
             {% include 'assets/style.css' %}
-            {% if '/moderation/' in request.path %}
+            {% if request.resolver_match.url_name|slice:':11' == 'moderation_' %}
             {% include 'assets/style-moderation.css' %}
             {% endif %}
         </style>

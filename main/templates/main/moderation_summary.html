@@ -8,7 +8,7 @@
     <h1>Summary for {{ target_date|date:'Y-m-d' }}</h1>
 </main>
 
-<section class="moderation-content" style="max-width: 800px;">
+<section class="moderation-content">
     <div class="filterbar" style="display:flex; justify-content: space-between; gap: 12px; margin: 8px 0 16px 0;">
         <a href="{% url 'moderation_summary' date_str=prev_date|date:'Y-m-d' %}">&larr; Previous day</a>
         <a href="{% url 'moderation_summary' date_str=next_date|date:'Y-m-d' %}">Next day &rarr;</a>
