@@ -15,6 +15,9 @@ export ADMIN_EMAIL=
 # Custom domain IP
 export CUSTOM_DOMAIN_IP=95.217.30.133
 
+# Optional doDomain secret key, adds a button to check custom domain DNS
+export DODOMAIN_SECRET_KEY=
+
 # Session cookies secret
 export SECRET_KEY=some-secret-key
 

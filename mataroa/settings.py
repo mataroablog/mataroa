@@ -45,6 +45,7 @@ if LOCALDEV:
     CANONICAL_HOST = "mataroalocal.blog:8000"
 
 CUSTOM_DOMAIN_IP = os.getenv("CUSTOM_DOMAIN_IP")
+DODOMAIN_SECRET_KEY = os.getenv("DODOMAIN_SECRET_KEY")
 
 # Application definition
 
