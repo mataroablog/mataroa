@@ -567,6 +567,8 @@ source .envrc
 
 #### 4. Provision
 
+Confirm that the target accepts SSH from your workstation before running the provisioning script. A fresh cloud VM can report running before SSH is ready. The [VPS deployment measurements](https://nocthost.com/deploy-time) show when the login port became reachable.
+
 Finally, run the provisioning script:
 
 ```sh
