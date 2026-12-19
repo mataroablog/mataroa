@@ -13,23 +13,11 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from main import models, moderation_campaigns, moderation_deletion, promotional_spam
+from main.gambling_review import brand_key as brand_key
 
 CATEGORY = "gambling"
 MIN_TERM_LENGTH = 4
 TERM = re.compile(r"[a-z0-9.-]+")
-# Second-level labels that are not brand names, as in mostbet.web.pk or x.co.cz.
-GENERIC_SECOND_LEVEL = {
-    "ac",
-    "biz",
-    "co",
-    "com",
-    "edu",
-    "gov",
-    "info",
-    "net",
-    "org",
-    "web",
-}
 
 
 def findings(dismissed=False):
@@ -48,30 +36,6 @@ def unprotected(qs):
     return qs.exclude(
         owner__in=models.User.objects.filter(moderation_deletion.PROTECTED)
     )
-
-
-def brand_key(domain):
-    """Approximate brand of a destination: mostbet-deu-de.com → mostbet."""
-    labels = [
-        label for label in domain.lower().removeprefix("www.").split(".") if label
-    ]
-    if not labels:
-        return ""
-    if len(labels) > 1:
-        labels = labels[:-1]
-    if len(labels) > 1 and labels[-1] in GENERIC_SECOND_LEVEL:
-        labels = labels[:-1]
-    if labels[-1].startswith("xn--"):
-        return labels[-1]
-    tokens = [token for token in labels[-1].split("-") if token]
-    if not tokens:
-        return labels[-1]
-    brand = tokens[0]
-    for token in tokens[1:]:
-        if len(brand) >= 3:
-            break
-        brand += token
-    return brand
 
 
 def clean_term(value):

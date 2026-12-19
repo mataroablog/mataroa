@@ -9,7 +9,7 @@
     <p>{{ campaign.reason }}</p>
     <p>{{ total|intcomma }} blogs · <strong>{{ eligible|intcomma }} strong candidates eligible for deletion</strong> · {{ protected|intcomma }} protected · {{ weak|intcomma }} weaker matches</p>
     {% if campaign.scope == 'full_archive' %}
-    <p class="helptext">Every post and page is checked, including drafts and hidden pages. Strong candidates have at least two items and every item matches. Blogs with unmatched content or only one item stay in individual review. Premium, grandfathered premium, approved and staff accounts are excluded from deletion.</p>
+    <p class="helptext">Every post and page is checked, including drafts and hidden pages. Every item must match. {% if campaign.family == 'gambling-article' %}Single articles qualify when at least three blogs share the same destination and outline.{% else %}Strong candidates need at least two matching items.{% endif %} Premium, grandfathered premium, approved and staff accounts are excluded from deletion.</p>
     {% else %}
     <p class="helptext">A strong match covers at least 80% of sampled items; explicit galleries also require two matching items. This is sample coverage, not a probability. Weak matches and premium, grandfathered premium, approved or staff accounts are excluded from group deletion.</p>
     {% endif %}

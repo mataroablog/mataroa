@@ -121,6 +121,8 @@ def batch(qs, values, params):
             "owner__is_grandfathered",
             "owner__is_approved",
             "evidence",
+            "campaign_key",
+            "campaign_strong",
             "source_signature",
             "rule_version",
             "dismissed_at",
