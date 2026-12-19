@@ -13,8 +13,8 @@ from main.views import (
     moderation_campaigns,
     moderation_gambling,
     moderation_inbox,
-    moderation_leaks,
     moderation_posts,
+    moderation_review,
     moderation_spam,
 )
 
@@ -68,15 +68,22 @@ urlpatterns += [
 # moderation
 urlpatterns += [
     path("moderation/index/", moderation.index, name="moderation_index"),
-    path("moderation/leaks/", moderation_leaks.index, name="moderation_leaks"),
+    path(
+        "moderation/leaks/",
+        moderation_review.index,
+        {"kind": "leaks"},
+        name="moderation_leaks",
+    ),
     path(
         "moderation/leaks/prepare/",
-        moderation_leaks.prepare,
+        moderation_review.prepare,
+        {"kind": "leaks"},
         name="moderation_leaks_prepare",
     ),
     path(
         "moderation/leaks/<int:user_id>/",
-        moderation_leaks.inspect,
+        moderation_review.inspect,
+        {"kind": "leaks"},
         name="moderation_leaks_inspect",
     ),
     path("moderation/gambling/", moderation_gambling.index, name="moderation_gambling"),

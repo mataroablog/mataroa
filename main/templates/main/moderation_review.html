@@ -1,13 +1,13 @@
 {% extends 'main/layout.html' %}
 {% load humanize %}
 
-{% block title %}Moderation — Suspected leaks{% endblock %}
+{% block title %}Moderation — {{ title }}{% endblock %}
 
 {% block content %}
 <main class="review-queue">
     <div class="review-tools">
         <a href="{% url 'moderation_index' %}">Moderation</a> /
-        <h1>Suspected leaks</h1>
+        <h1>{{ title }}</h1>
         {% if scan.completed_at %}Last scan {{ scan.completed_at|date:'Y-m-d H:i' }}{% elif scan.started_at %}Scanning · {{ scan.checked|intcomma }} checked{% else %}Awaiting scan{% endif %}
         {% if outdated %} · {{ outdated|intcomma }} older findings excluded pending rescan{% endif %}
     </div>
@@ -71,7 +71,7 @@
                     <td>{{ row.owner.date_joined|date:'Y-m-d' }}</td>
                     <td>{{ row.domain|default:'—' }}</td>
                     <td>{% if row.campaign.counterexample %}{{ row.campaign.counterexample.title }}{% elif row.review.examples %}{{ row.review.examples.0.title }}{% elif row.review.filenames %}{{ row.review.filenames.0 }}{% else %}Profile{% endif %}</td>
-                    <td><button type="button" class="review-inspect" aria-expanded="false" aria-controls="inspect-{{ row.owner_id }}" data-url="{% url 'moderation_leaks_inspect' row.owner_id %}">Inspect</button></td>
+                    <td><button type="button" class="review-inspect" aria-expanded="false" aria-controls="inspect-{{ row.owner_id }}" data-url="{% url inspect_url row.owner_id %}">Inspect</button></td>
                 </tr>
                 <tr id="inspect-{{ row.owner_id }}" hidden><td colspan="9"></td></tr>
             </tbody>

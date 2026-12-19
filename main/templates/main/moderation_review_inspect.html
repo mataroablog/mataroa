@@ -6,7 +6,7 @@
             <a href="{{ finding.owner.blog_absolute_url }}" target="_blank" rel="noopener noreferrer">Blog ↗</a> ·
             <a href="{% url 'moderation_post_inspect' finding.owner_id %}" target="_blank" rel="noopener">All posts</a> ·
             <a href="{% url 'admin:main_user_change' finding.owner_id %}" target="_blank" rel="noopener">Account</a>
-            <button type="button" data-dismiss="{% url 'moderation_spam_dismiss' finding.owner_id %}" data-revision="{{ finding.source_signature }}" value="{% if finding.dismissed_at %}restore{% else %}dismiss{% endif %}">{% if finding.dismissed_at %}Restore{% else %}Dismiss{% endif %}</button>
+            <button type="button" data-queue="{{ kind }}" data-dismiss="{% url 'moderation_spam_dismiss' finding.owner_id %}" data-revision="{{ finding.source_signature }}" value="{% if finding.dismissed_at %}restore{% else %}dismiss{% endif %}">{% if finding.dismissed_at %}Restore{% else %}Dismiss{% endif %}</button>
         </p>
         {% for reason in review.reasons %}<div>+{{ reason.points }} {{ reason.reason }}</div>{% endfor %}
         <p>{{ review.terms|join:', ' }}</p>
@@ -22,16 +22,16 @@
     <div>
         {% if campaign.counterexample %}
         <strong>Outside the pattern</strong>
-        {% include 'partials/moderation_leak_sample.html' with item=campaign.counterexample %}
+        {% include 'partials/moderation_review_sample.html' with item=campaign.counterexample %}
         {% for pattern, count in campaign.exceptions.items %}<div>{{ pattern }} ({{ count }})</div>{% endfor %}
         {% endif %}
         {% if campaign.example %}
         <strong>Campaign match</strong>
-        {% include 'partials/moderation_leak_sample.html' with item=campaign.example %}
+        {% include 'partials/moderation_review_sample.html' with item=campaign.example %}
         {% endif %}
         <strong>Samples · {{ finding.evidence.sampled }} checked for keywords</strong>
         {% for item in review.examples %}
-            {% include 'partials/moderation_leak_sample.html' %}
+            {% include 'partials/moderation_review_sample.html' %}
         {% endfor %}
     </div>
 </div>

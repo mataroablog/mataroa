@@ -60,7 +60,7 @@
             if (preparing) return;
             target.disabled = true;
             const body = new URLSearchParams({
-                queue: 'leaks', revision: target.dataset.revision, action: target.value,
+                queue: target.dataset.queue, revision: target.dataset.revision, action: target.value,
                 csrfmiddlewaretoken: document.querySelector('[name=csrfmiddlewaretoken]').value,
             });
             try {
