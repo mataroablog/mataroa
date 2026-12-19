@@ -11,9 +11,15 @@
         {% for reason in review.reasons %}<div>+{{ reason.points }} {{ reason.reason }}</div>{% endfor %}
         <p>{{ review.terms|join:', ' }}</p>
         {% if review.filenames %}<p>Uploads · {{ review.filenames|join:', ' }}</p>{% endif %}
+        {% if kind == 'gambling' and review.destinations %}
+        {% if campaign %}<p>{{ campaign.reason }} {{ campaign.matched }}/{{ campaign.total }} posts and pages match.</p>{% endif %}
+        {% if campaign.strong and finding.bucket == 'weak' %}<p>Fewer than three active blogs share this pattern.</p>{% endif %}
+        {% for item in review.destinations %}<div>{{ item.brand }} · {{ item.domain }}</div>{% endfor %}
+        {% else %}
         {% for domain in campaign.domains %}{{ domain.domain }} ({{ domain.count }}) {% endfor %}
         {% for domain in finding.evidence.domains %}{{ domain.domain }} ({{ domain.count }}) {% endfor %}
         {{ finding.evidence.profile_domains|join:', ' }}
+        {% endif %}
         <details class="inbox-preview" data-preview-url="{% url 'moderation_inbox_preview' 'profile' finding.owner_id %}">
             <summary>Profile and uploads</summary>
             <div class="inbox-preview-content"></div>

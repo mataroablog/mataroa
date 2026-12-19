@@ -5,8 +5,8 @@
 
 {% block content %}
 <main>
-    <p><a href="{% url 'moderation_index' %}">Moderation</a> / Gambling</p>
-    <h1>Gambling overview</h1>
+    <p><a href="{% url 'moderation_index' %}">Moderation</a> / <a href="{% url 'moderation_gambling' %}">Gambling</a> / Statistics</p>
+    <h1>Gambling statistics</h1>
     <p>Blogs labelled “Gambling promotion” by the classifier: gambling terms together with offers and outbound links. Labels are review aids, not verdicts. Dismissed blogs are excluded unless stated.</p>
     {% if scan.completed_at %}<p class="helptext">Last scan completed {{ scan.completed_at|date:'Y-m-d H:i' }}; {{ scan.checked|intcomma }} blogs checked.</p>
     {% elif scan.started_at %}<p class="helptext">Scan in progress: {{ scan.checked|intcomma }} blogs checked so far.</p>{% endif %}
@@ -43,7 +43,7 @@
     </details>
     {% endif %}
     {% if term_eligible %}
-    <form method="post" action="{% url 'moderation_gambling_prepare' %}">
+    <form method="post" action="{% url 'moderation_gambling_statistics_prepare' %}">
         {% csrf_token %}
         <input type="hidden" name="term" value="{{ term }}">
         <p><button type="submit">Review {{ term_eligible|intcomma }} blogs for deletion</button></p>

@@ -738,9 +738,10 @@ corroborating destination, button or referral markers, independently of pornogra
 keywords. Discovery searches full bodies; candidate archives are streamed in full,
 including drafts and hidden pages. Strong gallery candidates need at least two
 items and every post/page must match. Mixed and single-item blogs stay in review.
-Other campaign rules use at least 80% sample coverage. All groups require three
-corroborating strong blogs. Review representative, random and weakest examples;
-shared patterns do not prove a shared operator.
+Gambling article campaigns require the same destination and outline across every
+post and page. Other campaign rules use at least 80% sample coverage. All groups
+require three corroborating strong blogs. Review representative, random and weakest
+examples. Shared patterns do not prove a shared operator.
 
 Confirming a campaign selection freezes all its eligible accounts, without the
 1,000-account limit. The browser processes one account per request; keep it open,
@@ -748,11 +749,11 @@ or pause/resume via the saved selection. Progress is saved, new members are neve
 added, and protected or changed accounts are skipped. Unconfirmed selections expire
 after one hour; confirmed selections expire after 24 hours. Rules never delete blogs.
 
-The gambling overview at `/moderation/gambling/` summarizes blogs labelled gambling:
-recommendations, signups by month, destination brands and domains (shared hosts listed
-separately), campaigns, blogs still posting and the most viewed. Searching a brand or
-domain fragment (at least four characters, e.g. `mostbet`) lists gambling blogs linking
-matching destinations and can prepare one deletion selection for all unprotected
+The Statistics link on `/moderation/gambling/` opens `/moderation/gambling/statistics/`.
+It shows recommendations, signups by month, destination brands and domains (shared
+hosts listed separately), campaigns, blogs still posting and the most viewed.
+Searching a brand or domain fragment (at least four characters, e.g. `mostbet`) lists
+gambling blogs linking matching destinations and can prepare a selection for unprotected
 matches, confirmed and processed like a campaign selection. Each account's protection,
 content and classification are checked again before it is deleted.
 
