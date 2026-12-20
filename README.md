@@ -719,54 +719,17 @@ Triggers daily at 00:15 server time.
 python manage.py scanpromotionalspam
 ```
 
-Reclassifies every blog on each pass and saves overlapping categories and evidence at
-`/moderation/promotional-spam/`. It samples posts/pages across each archive and recent
-edits, including drafts, plus bylines/footers; it never fetches images or external sites.
-Categories include promotional spam, pornography, gambling, commercial content,
-personal/technical writing, links, images, empty and unclassified. Rules are in
-`main/blog_classification.py` and `main/promotional_spam.py`; labels are review aids.
+Scans all blogs for promotional spam, gambling, suspected leaks, and other content
+categories. Results and supporting evidence are available under `/moderation/index/`.
 
-Interrupted passes resume automatically; rule changes restart the pass. The scanner
-never deletes accounts. Bulk deletion requires reviewing an exact selection (up to
-1,000 blogs), then confirming; keep the page open for progress. Changed findings or
-content are skipped. Premium, grandfathered, approved and staff accounts are protected
-in both moderation and Django admin, including if their status changes after selection.
+The scanner never deletes accounts. Moderators review and confirm deletions
+manually. Premium, grandfathered, approved, and staff accounts are protected.
 
-Campaign review at `/moderation/campaigns/` groups related gallery promotion and
-other promotional patterns. Automated gallery promotion uses the template plus
-corroborating destination, button or referral markers, independently of pornography
-keywords. Discovery searches full bodies; candidate archives are streamed in full,
-including drafts and hidden pages. Strong gallery candidates need at least two
-items and every post/page must match. Mixed and single-item blogs stay in review.
-Gambling article campaigns require the same destination and outline across every
-post and page. Other campaign rules use at least 80% sample coverage. All groups
-require three corroborating strong blogs. Review representative, random and weakest
-examples. Shared patterns do not prove a shared operator.
+Interrupted scans resume automatically. Changes to classification rules trigger
+a full rescan.
 
-Confirming a campaign selection freezes all its eligible accounts, without the
-1,000-account limit. The browser processes one account per request; keep it open,
-or pause/resume via the saved selection. Progress is saved, new members are never
-added, and protected or changed accounts are skipped. Unconfirmed selections expire
-after one hour; confirmed selections expire after 24 hours. Rules never delete blogs.
-
-The Statistics link on `/moderation/gambling/` opens `/moderation/gambling/statistics/`.
-It shows recommendations, signups by month, destination brands and domains (shared
-hosts listed separately), campaigns, blogs still posting and the most viewed.
-Searching a brand or domain fragment (at least four characters, e.g. `mostbet`) lists
-gambling blogs linking matching destinations and can prepare a selection for unprotected
-matches, confirmed and processed like a campaign selection. Each account's protection,
-content and classification are checked again before it is deleted.
-
-Bulk selection at `/moderation/bulk/` lists 500 blogs per page, newest first, with
-filters for category, recommendation, review status, brand or domain, join date and
-recent posting. Tick rows while reviewing: shift-click ticks or unticks a range, and
-“Up to here” ticks every row above except ones unticked by hand. Selections persist
-across pages and filters in the browser tab. Reviewing the selection, or every match
-of the filters, prepares a deletion selection confirmed and processed like a campaign
-selection. Protected accounts cannot be selected.
-
-Triggers every six hours at 00:00, 06:00, 12:00, and 18:00 server time,
-with up to five minutes of randomized delay.
+Runs every six hours at 00:00, 06:00, 12:00, and 18:00 server time, with up to
+five minutes of randomized delay.
 
 ### Database Backup
 
