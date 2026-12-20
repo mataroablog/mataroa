@@ -1,9 +1,9 @@
-from django.test import SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from main import gambling_overview, models
-from main.tests.test_moderation_campaigns import posts
+from main.tests.test_moderation_campaigns import GAMBLING, posts
 from main.tests.test_promotional_spam import scan
 
 
@@ -59,8 +59,8 @@ class GamblingOverviewTest(TestCase):
         self.ordinary = models.User.objects.create(username="gardener")
         posts(self.ordinary, ["Notes about tomatoes. [Seeds](https://seeds.example/)"])
         scan()
-        self.url = reverse("moderation_gambling")
-        self.prepare_url = reverse("moderation_gambling_prepare")
+        self.url = reverse("moderation_gambling_statistics")
+        self.prepare_url = reverse("moderation_gambling_statistics_prepare")
         self.client.force_login(self.admin)
 
     def prepare(self, term="mostbet"):
@@ -82,7 +82,14 @@ class GamblingOverviewTest(TestCase):
 
     def test_index_links_to_overview(self):
         response = self.client.get(reverse("moderation_index"))
-        self.assertContains(response, self.url)
+        queue = reverse("moderation_gambling")
+        self.assertContains(response, queue)
+        page = self.client.get(queue)
+        self.assertContains(page, self.url)
+        self.assertEqual(page.context["values"]["queue"], "other")
+        self.assertRedirects(
+            self.client.get(queue, {"term": "mostbet"}), self.url + "?term=mostbet"
+        )
 
     def test_overview_counts_brands_and_shared_hosts(self):
         response = self.client.get(self.url)
@@ -199,3 +206,123 @@ class GamblingOverviewTest(TestCase):
         )
         self.assertContains(page, reverse("moderation_index"))
         self.assertNotContains(page, reverse("moderation_campaigns") + '">')
+
+
+class GamblingQueueTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = models.User.objects.create(username="moderator", is_superuser=True)
+        for brand, count in (("alpha", 3), ("beta", 3), ("small", 2), ("tiny", 1)):
+            for i in range(count):
+                owner = models.User.objects.create(username=f"{brand}-{i}")
+                posts(
+                    owner,
+                    [GAMBLING.replace("casino.example", f"{brand}-es.example")]
+                    * (i + 1),
+                )
+        cls.mixed = models.User.objects.create(username="mixed")
+        posts(cls.mixed, [GAMBLING, "My own notes"])
+        cls.other = models.User.objects.create(username="many")
+        posts(
+            cls.other,
+            [offer("https://first.example"), offer("https://second-it.example")],
+        )
+        scan()
+        cls.url = reverse("moderation_gambling")
+        cls.prepare = reverse("moderation_gambling_prepare")
+        cls.detail = reverse("moderation_gambling_inspect", args=[cls.mixed.pk])
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def test_strong_requires_three_matching_archives_per_key(self):
+        models.User.objects.filter(username="alpha-0").update(is_premium=True)
+        response = self.client.get(self.url)
+        self.assertEqual([tab[2] for tab in response.context["tabs"]], [6, 4, 1, 0])
+        self.assertContains(response, 'data-comments="0" checked', count=5)
+        self.assertContains(response, "Protected")
+        self.assertNotContains(response, "tiny-0")
+        self.assertEqual(response.context["values"]["size"], 500)
+        response = self.client.get(
+            self.url,
+            {"q": "beta-1", "brand": "BETA", "domain": "-es", "keyword": "bonus"},
+        )
+        self.assertEqual(response.context["total"], 1)
+        self.assertContains(response, 'data-comments="0" checked')
+        self.assertContains(response, "<td>beta</td>")
+
+    def test_weak_exceptions_and_inspection(self):
+        page = self.client.get(
+            self.url, {"queue": "weak", "exception": "No gambling promotion"}
+        )
+        self.assertEqual(page.context["total"], 1)
+        self.assertContains(page, "mixed")
+        self.assertContains(page, "1/2")
+        self.assertFalse(page.context["preselect"])
+        detail = self.client.get(self.detail)
+        self.assertContains(detail, "Outside the pattern")
+        self.assertContains(detail, "My own notes")
+        self.assertContains(detail, "casino.example")
+        self.assertContains(detail, 'data-queue="gambling"')
+
+    def test_brand_and_domain_match_the_same_link(self):
+        values = {"queue": "other", "brand": "second", "domain": "first"}
+        self.assertEqual(self.client.get(self.url, values).context["total"], 0)
+        values["domain"] = "it.example"
+        response = self.client.get(self.url, values)
+        self.assertContains(response, "<td>second</td>")
+        self.assertContains(response, "<td>second-it.example</td>")
+        self.assertFalse(response.context["preselect"])
+
+    def test_dismissal_removes_corroboration_before_confirmation(self):
+        page = self.client.get(self.url, {"brand": "alpha"})
+        first, second, _ = page.context["rows"]
+        url = reverse("moderation_spam_dismiss", args=[first.owner_id])
+        data = {"queue": "gambling", "revision": first.source_signature}
+        self.assertTrue(self.client.post(url, data).json()["dismissed"])
+        selection = {"ticket": page.context["ticket"], "ids": second.owner_id}
+        self.assertEqual(self.client.post(self.prepare, selection).status_code, 409)
+        dismissed = self.client.get(self.url, {"queue": "dismissed"})
+        self.assertEqual(dismissed.context["total"], 1)
+        self.assertEqual(dismissed.context["eligible"], 0)
+        self.assertFalse(
+            self.client.post(url, {**data, "action": "restore"}).json()["dismissed"]
+        )
+
+    def test_cross_campaign_selection_is_scoped_and_rechecked(self):
+        page = self.client.get(self.url, {"sort": "new"})
+        rows = page.context["rows"]
+        self.assertNotEqual(rows[0].campaign_key, rows[-1].campaign_key)
+        data = {
+            "ticket": page.context["ticket"],
+            "ids": f"{rows[0].owner_id},{rows[-1].owner_id}",
+        }
+        self.assertEqual(
+            self.client.post(reverse("moderation_leaks_prepare"), data).status_code, 400
+        )
+        selection = self.client.post(self.prepare, data).json()
+        self.assertEqual(selection["totals"]["blogs"], 2)
+        action = selection["action"]
+        self.assertEqual(
+            self.client.post(action, {"action": "process"}).status_code, 400
+        )
+        models.PromotionalSpamFinding.objects.filter(pk=rows[0].pk).update(
+            campaign_strong=False
+        )
+        self.client.post(action, {"action": "confirm", "acknowledge": "yes"})
+        for _ in range(2):
+            result = self.client.post(action, {"action": "process"}).json()
+        self.assertEqual(result["deleted"], 1)
+        self.assertEqual(result["skipped"], 1)
+        self.assertTrue(models.User.objects.filter(pk=rows[0].owner_id).exists())
+        self.assertFalse(models.User.objects.filter(pk=rows[-1].owner_id).exists())
+
+    def test_scoped_access(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        self.assertEqual(client.post(self.prepare).status_code, 403)
+        self.assertEqual(client.get(self.prepare).status_code, 405)
+        self.client.force_login(self.other)
+        for url in (self.url, self.detail):
+            self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(self.prepare).status_code, 404)

@@ -13,8 +13,8 @@ from main.views import (
     moderation_campaigns,
     moderation_gambling,
     moderation_inbox,
-    moderation_leaks,
     moderation_posts,
+    moderation_review,
     moderation_spam,
 )
 
@@ -68,28 +68,57 @@ urlpatterns += [
 # moderation
 urlpatterns += [
     path("moderation/index/", moderation.index, name="moderation_index"),
-    path("moderation/leaks/", moderation_leaks.index, name="moderation_leaks"),
+    path(
+        "moderation/leaks/",
+        moderation_review.index,
+        {"kind": "leaks"},
+        name="moderation_leaks",
+    ),
     path(
         "moderation/leaks/prepare/",
-        moderation_leaks.prepare,
+        moderation_review.prepare,
+        {"kind": "leaks"},
         name="moderation_leaks_prepare",
     ),
     path(
         "moderation/leaks/<int:user_id>/",
-        moderation_leaks.inspect,
+        moderation_review.inspect,
+        {"kind": "leaks"},
         name="moderation_leaks_inspect",
     ),
-    path("moderation/gambling/", moderation_gambling.index, name="moderation_gambling"),
+    path(
+        "moderation/gambling/",
+        moderation_review.index,
+        {"kind": "gambling"},
+        name="moderation_gambling",
+    ),
+    path(
+        "moderation/gambling/prepare/",
+        moderation_review.prepare,
+        {"kind": "gambling"},
+        name="moderation_gambling_prepare",
+    ),
+    path(
+        "moderation/gambling/<int:user_id>/",
+        moderation_review.inspect,
+        {"kind": "gambling"},
+        name="moderation_gambling_inspect",
+    ),
+    path(
+        "moderation/gambling/statistics/",
+        moderation_gambling.index,
+        name="moderation_gambling_statistics",
+    ),
+    path(
+        "moderation/gambling/statistics/prepare/",
+        moderation_gambling.prepare,
+        name="moderation_gambling_statistics_prepare",
+    ),
     path("moderation/bulk/", moderation_bulk.index, name="moderation_bulk"),
     path(
         "moderation/bulk/prepare/",
         moderation_bulk.prepare,
         name="moderation_bulk_prepare",
-    ),
-    path(
-        "moderation/gambling/prepare/",
-        moderation_gambling.prepare,
-        name="moderation_gambling_prepare",
     ),
     path(
         "moderation/campaigns/", moderation_campaigns.index, name="moderation_campaigns"

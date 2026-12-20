@@ -483,6 +483,7 @@ button {
 .review-table .number { width: 50px; }
 .review-table .matches { width: 74px; }
 .review-table .joined { width: 86px; }
+.review-table .brand { width: 9%; }
 .review-table .domain { width: 16%; }
 .review-table .inspect { width: 64px; }
 

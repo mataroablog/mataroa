@@ -232,7 +232,7 @@ def dismiss(request, user_id):
                 finding.score, finding.evidence
             )
         finding.save(update_fields=["dismissed_at", "dismissed_baseline"])
-    if request.POST.get("queue") == "leaks":
+    if request.POST.get("queue") in ("leaks", "gambling"):
         return JsonResponse({"dismissed": finding.dismissed_at is not None})
     return redirect(
         reverse("moderation_spam") + "?" + request.POST.get("return_query", "")[:2000]

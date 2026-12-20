@@ -73,6 +73,9 @@ def review_signature(finding):
             finding.evidence.get("category_reasons", {}),
             finding.evidence.get("campaign", {}),
             finding.evidence.get("leaks", {}),
+            finding.evidence.get("gambling", {}),
+            finding.campaign_key,
+            finding.campaign_strong,
         ]
     )
 

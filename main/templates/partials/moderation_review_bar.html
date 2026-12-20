@@ -1,5 +1,5 @@
 {% if eligible %}
-<form class="bulk-bar" id="review-bar" method="post" action="{% url 'moderation_leaks_prepare' %}">
+<form class="bulk-bar" id="review-bar" method="post" action="{% url prepare_url %}">
     {% csrf_token %}
     <input type="hidden" name="ticket" value="{{ ticket }}">
     <strong id="review-count" role="status"></strong>

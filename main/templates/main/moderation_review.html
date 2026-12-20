@@ -1,13 +1,13 @@
 {% extends 'main/layout.html' %}
 {% load humanize %}
 
-{% block title %}Moderation — Suspected leaks{% endblock %}
+{% block title %}Moderation — {{ title }}{% endblock %}
 
 {% block content %}
 <main class="review-queue">
     <div class="review-tools">
         <a href="{% url 'moderation_index' %}">Moderation</a> /
-        <h1>Suspected leaks</h1>
+        <h1>{{ title }}</h1>
         {% if scan.completed_at %}Last scan {{ scan.completed_at|date:'Y-m-d H:i' }}{% elif scan.started_at %}Scanning · {{ scan.checked|intcomma }} checked{% else %}Awaiting scan{% endif %}
         {% if outdated %} · {{ outdated|intcomma }} older findings excluded pending rescan{% endif %}
     </div>
@@ -15,14 +15,18 @@
         {% for key, label, count, url in tabs %}
             <a href="{{ url }}"{% if values.queue == key %} aria-current="page"{% endif %}>{{ label }} ({{ count|intcomma }})</a>
         {% endfor %}
+        {% if kind == 'gambling' %}<a href="{% url 'moderation_gambling_statistics' %}">Statistics</a>{% endif %}
         <details>
             <summary>How to review</summary>
-            Scores rank evidence for review. They do not establish ownership. Only corroborated campaign blogs with at least two matches and no exceptions across posts and pages, including drafts and hidden pages, start checked. Untick any blog to keep it. Selections apply to this page only. Search covers blog names and saved samples. Dismissal is shared with Blog classifications.
+            Scores rank evidence for review.
+            {% if kind == 'gambling' %}Only campaigns with at least three blogs sharing an article outline and destination start checked. Every post and page must match, including drafts and hidden pages. Brand names are estimates based on domains.
+            {% else %}Scores do not establish ownership. Only corroborated campaign blogs with at least two matches and no exceptions across posts and pages, including drafts and hidden pages, start checked.{% endif %} Untick any blog to keep it. Selections apply to this page only. Search covers blog names and saved samples. Dismissal is shared with Blog classifications.
         </details>
     </div>
     <form method="get">
         <input type="hidden" name="queue" value="{{ values.queue }}">
         <input type="search" name="q" value="{{ values.q }}" maxlength="150" aria-label="Search blogs and samples" placeholder="Search blogs and samples">
+        {% if kind == 'gambling' %}<input type="search" name="brand" value="{{ values.brand }}" maxlength="253" aria-label="Brand" placeholder="Brand">{% endif %}
         <input type="search" name="domain" value="{{ values.domain }}" maxlength="253" aria-label="Destination domain" placeholder="Destination domain">
         <select name="keyword" aria-label="Keyword">
             <option value="">All keywords</option>
@@ -51,6 +55,7 @@
                     <th class="number">Posts</th>
                     <th class="matches">Matched</th>
                     <th class="joined">Joined</th>
+                    {% if kind == 'gambling' %}<th class="brand">Brand</th>{% endif %}
                     <th class="domain">Destination</th>
                     <th>{% if values.queue == 'weak' %}Exception or sample title{% else %}Sample title{% endif %}</th>
                     <th class="inspect">Review</th>
@@ -69,14 +74,15 @@
                     <td>{{ row.evidence.posts|intcomma }}</td>
                     <td>{% if row.campaign.scope == 'full_archive' %}{{ row.campaign.matched }}/{{ row.campaign.total }}{% else %}—{% endif %}</td>
                     <td>{{ row.owner.date_joined|date:'Y-m-d' }}</td>
+                    {% if kind == 'gambling' %}<td>{{ row.brand|default:'—' }}</td>{% endif %}
                     <td>{{ row.domain|default:'—' }}</td>
                     <td>{% if row.campaign.counterexample %}{{ row.campaign.counterexample.title }}{% elif row.review.examples %}{{ row.review.examples.0.title }}{% elif row.review.filenames %}{{ row.review.filenames.0 }}{% else %}Profile{% endif %}</td>
-                    <td><button type="button" class="review-inspect" aria-expanded="false" aria-controls="inspect-{{ row.owner_id }}" data-url="{% url 'moderation_leaks_inspect' row.owner_id %}">Inspect</button></td>
+                    <td><button type="button" class="review-inspect" aria-expanded="false" aria-controls="inspect-{{ row.owner_id }}" data-url="{% url inspect_url row.owner_id %}">Inspect</button></td>
                 </tr>
-                <tr id="inspect-{{ row.owner_id }}" hidden><td colspan="9"></td></tr>
+                <tr id="inspect-{{ row.owner_id }}" hidden><td colspan="{% if kind == 'gambling' %}10{% else %}9{% endif %}"></td></tr>
             </tbody>
             {% empty %}
-            <tbody><tr><td colspan="9">No more blogs in this batch. <a href="?queue={{ values.queue }}">Return to the start</a></td></tr></tbody>
+            <tbody><tr><td colspan="{% if kind == 'gambling' %}10{% else %}9{% endif %}">No more blogs in this batch. <a href="?queue={{ values.queue }}">Return to the start</a></td></tr></tbody>
             {% endfor %}
         </table>
     </div>

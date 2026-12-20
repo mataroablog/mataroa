@@ -12,6 +12,7 @@ function setup({confirmed = false, checked = true, confirm = () => true, fetch} 
     const pause = {hidden: true, addEventListener: (_, fn) => { pauseHandler = fn; }};
     const cancel = {disabled: false, addEventListener: (_, fn) => { cancelHandler = fn; }};
     const form = {action: '/selection/action/', dataset: {confirmed: String(confirmed), count: '1004'},
+        closest: () => null,
         addEventListener: (_, fn) => { submitHandler = fn; },
         querySelector: selector => selector.startsWith('button') ? submit : selector.includes('acknowledge') ? {checked} : {value: 'csrf'}};
     vm.runInNewContext(source, {URLSearchParams, fetch,

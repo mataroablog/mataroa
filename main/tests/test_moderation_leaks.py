@@ -169,7 +169,7 @@ class LeakQueueTest(TestCase):
         self.assertEqual(result["deleted"], 1)
         self.assertFalse(models.User.objects.filter(pk=self.owners[4].pk).exists())
 
-    @patch("main.views.moderation_leaks.PAGE_SIZES", (3, 500))
+    @patch("main.views.moderation_review.PAGE_SIZES", (3, 500))
     def test_next_batch_survives_deletion_and_keeps_unchecked_blog(self):
         page = self.client.get(self.url, {"size": 3, "sort": "posts", "q": "gallery"})
         rows = page.context["rows"]

@@ -23,6 +23,7 @@ from django.utils import timezone
 from main import blog_classification as classification
 from main import (
     gallery_campaigns,
+    gambling_review,
     leak_review,
     models,
     moderation_campaigns,
@@ -30,7 +31,7 @@ from main import (
 )
 from main.views.moderation_inbox import ContentPreview
 
-VERSION = 6
+VERSION = 7
 THRESHOLD = 50
 HEAD_LENGTH = 8000
 TAIL_LENGTH = 4000
@@ -56,6 +57,7 @@ def hostname(value):
 class LinkPreview(ContentPreview):
     def __init__(self, body, base_url, own_domains):
         self.outbound = set()
+        self.referrals = set()
         self.own_domains = own_domains
         self.backlink = False
         self.anchor = None
@@ -110,6 +112,8 @@ class LinkPreview(ContentPreview):
             if domain and domain not in self.own_domains:
                 self.outbound.add(domain)
                 params = parse_qs(urlsplit(url).query)
+                if any(key.lower() in gambling_review.REFERRAL_KEYS for key in params):
+                    self.referrals.add(domain)
                 if any(v.lower() == "backlink" for v in params.get("utm_medium", [])):
                     self.backlink = True
 
@@ -245,17 +249,22 @@ def template_key(text, title):
     return digest(text) if len(text) >= 80 else ""
 
 
-def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
-    base_url = owner.blog_absolute_url
-    own = {
-        hostname(base_url),
+def own_domains(owner):
+    return {
+        hostname(owner.blog_absolute_url),
         hostname("https://" + (owner.custom_domain or "")),
         hostname("https://mataroa.blog"),
     }
+
+
+def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
+    base_url = owner.blog_absolute_url
+    own = own_domains(owner)
     domains, templates = Counter(), Counter()
     lengths, examples = [], []
     campaign_items = []
     samples = []
+    promotions = []
     linked = thin = backlinks = calls_to_action = 0
     titles = Counter()
     for kind, rows in (("post", posts), ("page", pages)):
@@ -282,6 +291,8 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
             labels = classification.item_labels(
                 row["title"], preview.text, bool(preview.outbound), len(preview.images)
             )
+            if "gambling" in labels:
+                promotions.append(gambling_review.signals(row["title"], preview))
             support = support_impersonation.match(row["title"], preview.text)
             cta = classification.CTA.search(preview.text)
             calls_to_action += bool(
@@ -402,6 +413,11 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
         )
     )
     score = max(THRESHOLD, min(score, 100)) if qualifies else 0
+    profile_labels = classification.item_labels(
+        "", profile.text, bool(profile.outbound), len(profile.images)
+    )
+    if "gambling" in profile_labels:
+        promotions.append(gambling_review.signals("", profile))
     category_reasons = classification.classify(
         examples,
         total=total + stats["image"].get(owner.pk, {}).get("count", 0),
@@ -419,9 +435,7 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
         )
         or owner.redirect_domain
         or "",
-        profile_labels=classification.item_labels(
-            "", profile.text, bool(profile.outbound), len(profile.images)
-        ),
+        profile_labels=profile_labels,
         promotional=bool(score),
         thin=thin,
         linked=linked,
@@ -479,6 +493,10 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
         ]
         review["filenames"] = [name for name, _ in filenames]
         evidence["leaks"] = review
+    if promotions:
+        evidence["gambling"] = gambling_review.classify(
+            evidence, promotions, examples, busiest
+        )
     return score, evidence
 
 
@@ -486,6 +504,7 @@ def baseline(score, evidence):
     return {
         "score": score,
         "leak_score": evidence.get("leaks", {}).get("score", 0),
+        "gambling_score": evidence.get("gambling", {}).get("score", 0),
         "categories": sorted(evidence.get("category_reasons", {})),
         "total": evidence.get("posts", 0) + evidence.get("pages", 0),
         "domains": sorted(d["domain"] for d in evidence.get("domains", [])),
@@ -498,11 +517,80 @@ def substantial_change(old, new):
     return (
         bool(set(new["categories"]) - set(old.get("categories", [])))
         or new["score"] >= old.get("score", 0) + 20
-        or ("leak_score" in old and new.get("leak_score", 0) >= old["leak_score"] + 20)
+        or any(
+            key in old and new.get(key, 0) >= old[key] + 20
+            for key in ("leak_score", "gambling_score")
+        )
         or new["total"] >= old.get("total", 0) + max(5, old.get("total", 0) // 10)
         or bool(set(new["domains"]) - set(old.get("domains", [])))
         or bool(set(new["profile_domains"]) - set(old.get("profile_domains", [])))
     )
+
+
+def verify_gambling_archives(owners, analyses):
+    """Samples nominate an article pattern. Verify it against every full body."""
+    candidates = {}
+    exceptions = defaultdict(Counter)
+    for owner in owners:
+        _, evidence = analyses[owner.pk]
+        campaign = evidence["campaign"]
+        if campaign.get("family") != gambling_review.FAMILY:
+            continue
+        candidates[owner.pk] = (owner.blog_absolute_url, own_domains(owner))
+        campaign.update(
+            scope="full_archive",
+            checked=0,
+            matched=0,
+            strong=False,
+            total=evidence["posts"] + evidence["pages"],
+            example=None,
+            counterexample=None,
+        )
+    for model, kind in ((models.Post, "post"), (models.Page, "page")):
+        for row in (
+            model.objects.filter(owner_id__in=candidates)
+            .order_by("pk")
+            .values("pk", "owner_id", "title", "body")
+            .iterator(chunk_size=50)
+        ):
+            pk = row["owner_id"]
+            _, evidence = analyses[pk]
+            campaign = evidence["campaign"]
+            preview = LinkPreview(row["body"], *candidates[pk])
+            labels = classification.item_labels(
+                row["title"], preview.text, bool(preview.outbound), len(preview.images)
+            )
+            campaign["checked"] += 1
+            matches = any(
+                p["key"] == campaign["key"]
+                for p in moderation_campaigns.item_patterns(preview, labels)
+            )
+            if matches:
+                campaign["matched"] += 1
+            else:
+                if "gambling" not in labels:
+                    reason = "No gambling promotion"
+                elif campaign["domain"] not in preview.outbound:
+                    reason = "Different destination"
+                else:
+                    reason = "Different article layout"
+                exceptions[pk][reason] += 1
+            field = "example" if matches else "counterexample"
+            if campaign[field] is None:
+                campaign[field] = {
+                    "kind": kind,
+                    "id": row["pk"],
+                    "title": row["title"],
+                    "excerpt": preview.text[:500],
+                }
+    for pk in candidates:
+        _, evidence = analyses[pk]
+        campaign = evidence["campaign"]
+        total, matched = campaign["total"], campaign["matched"]
+        campaign["complete"] = campaign["checked"] == total
+        campaign["coverage"] = min(100, matched * 100 // total) if total else 0
+        campaign["strong"] = campaign["complete"] and matched == total and total > 0
+        campaign["exceptions"] = dict(exceptions[pk])
 
 
 def scan_batch(owners):
@@ -533,8 +621,9 @@ def scan_batch(owners):
         .annotate(count=Count("pk"))
     ):
         busiest[row["owner_id"]] = max(busiest[row["owner_id"]], row["count"])
+    analyses = {}
     for owner in changed:
-        score, evidence = analyze(
+        analyses[owner.pk] = analyze(
             owner,
             posts.get(owner.pk, []),
             pages.get(owner.pk, []),
@@ -543,6 +632,9 @@ def scan_batch(owners):
             galleries.get(owner.pk),
             filenames[owner.pk],
         )
+    verify_gambling_archives(changed, analyses)
+    for owner in changed:
+        score, evidence = analyses[owner.pk]
         with transaction.atomic():
             # A blog may have been deleted while its sample was being analyzed.
             if not models.User.objects.filter(pk=owner.pk).select_for_update().exists():
@@ -590,7 +682,22 @@ def scan_batch(owners):
                     for d in campaign.get("domains", [])
                     if len(d["domain"]) <= 253
                 ]
-                groups += [("exception", key) for key in campaign.get("exceptions", {})]
+                if campaign.get("family") == gallery_campaigns.FAMILY:
+                    groups += [
+                        ("exception", key) for key in campaign.get("exceptions", {})
+                    ]
+            if review := evidence.get("gambling"):
+                bucket = "other"
+                if campaign.get("family") == gambling_review.FAMILY:
+                    bucket = "strong" if campaign["strong"] else "weak"
+                    groups += [
+                        ("gambling_except", key) for key in campaign["exceptions"]
+                    ]
+                groups.append(("gambling", bucket))
+                groups += [("gambling_term", term) for term in review["terms"]]
+                groups += [
+                    ("gambling_domain", d["domain"]) for d in review["destinations"]
+                ]
             models.PromotionalSpamGroup.objects.bulk_create(
                 [
                     models.PromotionalSpamGroup(finding=finding, kind=kind, key=key)
