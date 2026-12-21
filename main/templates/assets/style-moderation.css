@@ -529,8 +529,45 @@ button {
 }
 
 #review-confirm {
-    max-width: min(32rem, 85vw);
+    width: min(32rem, 85vw);
+    padding: 1.25rem;
     border: 1px solid var(--dark-grey-color);
+}
+
+#review-confirm h2 {
+    margin: 0 0 1rem;
+}
+
+#campaign-meter {
+    max-width: 32rem;
+    font-variant-numeric: tabular-nums;
+}
+
+#campaign-bar:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+#campaign-completed {
+    flex: 1;
+    min-width: 0;
+    height: 1rem;
+    accent-color: var(--link-color);
+}
+
+#campaign-timing {
+    font-size: 0.875rem;
+}
+
+#campaign-message:empty, #campaign-timing:empty {
+    display: none;
+}
+
+#review-result {
+    border-left: 3px solid var(--link-color);
+    padding: 0.5rem 0.75rem;
+    background: var(--light-grey-color);
 }
 
 #review-confirm::backdrop {

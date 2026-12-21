@@ -1,105 +1,213 @@
 <script>
-    const campaignForm = document.getElementById('campaign-run');
-    if (campaignForm) {
-        const dialog = campaignForm.closest('dialog');
-        const progress = document.getElementById('campaign-progress');
-        const last = document.getElementById('campaign-last');
-        const submit = campaignForm.querySelector('button[type="submit"]');
-        const pause = document.getElementById('campaign-pause');
-        const cancel = document.getElementById('campaign-cancel');
-        let running = false;
-        let paused = false;
-        let cancelled = false;
-        if (dialog) {
-            dialog.addEventListener('cancel', event => {
-                event.preventDefault();
-                if (!running) cancel.click();
-            });
-            campaignForm.addEventListener('prepared', () => {
-                cancelled = false;
-                campaignForm.dataset.confirmed = 'false';
-                submit.disabled = cancel.disabled = false;
-                submit.textContent = 'Confirm deletion';
-                progress.textContent = last.textContent = '';
-            });
+(() => {
+    const form = document.getElementById('campaign-run');
+    if (!form) return;
+    const dialog = form.closest('dialog');
+    const heading = document.getElementById('review-question');
+    const summary = document.getElementById('campaign-summary');
+    const meter = document.getElementById('campaign-meter');
+    const bar = document.getElementById('campaign-bar');
+    const completed = document.getElementById('campaign-completed');
+    const percent = document.getElementById('campaign-percent');
+    const progress = document.getElementById('campaign-progress');
+    const timing = document.getElementById('campaign-timing');
+    const message = document.getElementById('campaign-message');
+    const submit = form.querySelector('button[type="submit"]');
+    const pause = document.getElementById('campaign-pause');
+    const cancel = document.getElementById('campaign-cancel');
+    const ack = document.getElementById('campaign-ack');
+    const batchSize = Number(meter.dataset.batchSize);
+    const number = n => n.toLocaleString();
+    let total = Number(form.dataset.count);
+    let done = Number(meter.dataset.deleted) + Number(meter.dataset.skipped);
+    let running = false;
+    let pausing = false;
+    let stopped = false;
+    let elapsed = 0;
+    let started, estimatedEnd;
+
+    function duration(ms) {
+        const s = Math.floor(ms / 1000);
+        return (s >= 60 ? Math.floor(s / 60) + 'm ' : '') + s % 60 + 's';
+    }
+
+    function updateTime() {
+        const active = elapsed + (running ? performance.now() - started : 0);
+        const parts = [];
+        if (running && done < total) {
+            const batch = Math.floor(done / batchSize) + 1;
+            parts.push('Batch ' + batch + ' of ' + Math.ceil(total / batchSize));
         }
-        async function send(action) {
-            const response = await fetch(campaignForm.action, {
-                method: 'POST',
-                headers: {'X-CSRFToken': campaignForm.querySelector('[name="csrfmiddlewaretoken"]').value},
-                body: new URLSearchParams({action, acknowledge: action === 'confirm' ? 'yes' : ''}),
-            });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || 'Request failed. Reload this saved selection before continuing.');
-            progress.textContent = `${data.deleted} deleted · ${data.skipped} skipped · ${data.remaining} remaining`;
-            if (data.last) last.textContent = `${data.last.username}: ${data.last.result}`;
-            return data;
+        parts.push(duration(active) + ' elapsed');
+        if (running && !pausing && estimatedEnd > active) {
+            parts.push('About ' + duration(Math.max(1000, estimatedEnd - active)) + ' left');
         }
-        pause.addEventListener('click', () => { paused = true; pause.disabled = true; });
-        cancel.addEventListener('click', async () => {
-            paused = true;
-            cancel.disabled = true;
-            submit.disabled = true;
-            try {
-                await send('cancel');
-                cancelled = true;
-                last.textContent = 'Cancelled. Remaining accounts will not be deleted.';
-                if (dialog && !running) {
-                    if (campaignForm.dataset.confirmed === 'true') location.reload();
-                    else dialog.close();
-                }
-            } catch (error) {
-                last.textContent = error.message;
-                cancel.disabled = false;
-            }
-        });
-        campaignForm.addEventListener('submit', async event => {
+        timing.textContent = parts.join(' · ');
+    }
+
+    function updateBar() {
+        completed.max = total;
+        completed.value = done;
+        percent.textContent = Math.floor(100 * done / total) + '%';
+    }
+
+    function showProgress(title) {
+        heading.hidden = false;
+        heading.textContent = title;
+        summary.hidden = true;
+        if (ack) ack.hidden = true;
+        meter.hidden = bar.hidden = false;
+        updateBar();
+        updateTime();
+        pause.hidden = !running;
+        pause.disabled = pausing;
+        submit.hidden = cancel.hidden = running || stopped;
+        submit.disabled = cancel.disabled = running || stopped;
+        submit.textContent = form.dataset.confirmed === 'true' ? 'Resume deletion' : 'Confirm deletion';
+        cancel.textContent = 'Cancel remaining';
+        if (dialog) document.getElementById('review-link').hidden = running;
+        heading.focus();
+    }
+
+    if (dialog) {
+        dialog.addEventListener('cancel', event => {
             event.preventDefault();
-            if (running || cancelled) return;
-            const confirming = campaignForm.dataset.confirmed !== 'true';
-            if (confirming && !dialog) {
-                if (!campaignForm.querySelector('[name="acknowledge"]').checked) return;
-                if (!window.confirm(`Permanently delete the ${campaignForm.dataset.count} accounts in this saved selection? This cannot be undone.`)) return;
-            }
-            running = true;
-            paused = false;
-            submit.disabled = true;
-            if (dialog) cancel.disabled = true;
-            pause.hidden = false;
-            pause.disabled = false;
-            try {
-                if (confirming) {
-                    await send('confirm');
-                    campaignForm.dataset.confirmed = 'true';
-                }
-                while (!paused) {
-                    const data = await send('process');
-                    if (data.finished || data.cancelled) {
-                        cancelled = true;
-                        last.textContent = data.finished ? 'Finished. Reload to see all account outcomes.' : 'Cancelled.';
-                        if (dialog) {
-                            running = false;
-                            if (data.finished && campaignForm.dataset.next) {
-                                location.assign(campaignForm.dataset.next);
-                            } else {
-                                location.assign(document.getElementById('review-detail').href);
-                            }
-                        }
-                        break;
-                    }
-                }
-            } catch (error) {
-                last.textContent = error.message + ' Processing stopped. This selection is saved; reload to check progress.';
-            } finally {
-                running = false;
-                pause.hidden = true;
-                submit.disabled = cancelled;
-                if (dialog) cancel.disabled = cancelled;
-                submit.textContent = campaignForm.dataset.confirmed === 'true' ? 'Resume deletion' : 'Confirm deletion';
+            if (running || cancel.disabled) return;
+            if (form.dataset.confirmed === 'true') {
+                location.assign(document.getElementById('review-detail').href);
+            } else {
+                cancel.click();
             }
         });
-        window.addEventListener('beforeunload', event => {
-            if (running) { event.preventDefault(); event.returnValue = ''; }
+        form.addEventListener('prepared', () => {
+            stopped = pausing = false;
+            form.dataset.confirmed = 'false';
+            total = Number(form.dataset.count);
+            elapsed = done = 0;
+            estimatedEnd = undefined;
+            meter.hidden = pause.hidden = true;
+            summary.hidden = document.getElementById('review-link').hidden = false;
+            submit.hidden = cancel.hidden = false;
+            submit.disabled = cancel.disabled = false;
+            submit.textContent = 'Confirm deletion';
+            cancel.textContent = 'Cancel';
+            progress.textContent = '0 deleted · 0 skipped · ' + number(total) + ' remaining';
+            message.textContent = '';
         });
     }
+
+    async function send(action) {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            headers: {'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value},
+            body: new URLSearchParams({action, acknowledge: action === 'confirm' ? 'yes' : ''}),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Request failed.');
+        done = data.deleted + data.skipped;
+        progress.textContent = number(data.deleted) + ' deleted · ' + number(data.skipped)
+            + ' skipped · ' + number(data.remaining) + ' remaining';
+        return data;
+    }
+
+    function finish(data) {
+        stopped = true;
+        showProgress(data.finished ? 'Deletion complete' : 'Deletion cancelled');
+        if (!dialog) {
+            message.textContent = data.finished ? 'Finished. Reload to see all account outcomes.' : 'Remaining accounts will not be deleted.';
+            return;
+        }
+        if (data.finished && form.dataset.next) {
+            try {
+                sessionStorage.setItem('moderation-result', JSON.stringify({
+                    page: new URL(form.dataset.next, location.href).href,
+                    message: 'Deletion complete. ' + number(data.deleted) + ' deleted · ' + number(data.skipped) + ' skipped.',
+                }));
+            } catch {
+                // Navigation still works when storage is unavailable.
+            }
+            location.assign(form.dataset.next);
+        } else {
+            location.assign(document.getElementById('review-detail').href);
+        }
+    }
+
+    pause.addEventListener('click', () => {
+        pausing = true;
+        pause.disabled = true;
+        message.textContent = 'Pausing after this batch…';
+    });
+
+    cancel.addEventListener('click', async () => {
+        if (running || cancel.disabled || stopped) return;
+        cancel.disabled = submit.disabled = true;
+        try {
+            const data = await send('cancel');
+            if (dialog && form.dataset.confirmed !== 'true') {
+                stopped = true;
+                dialog.close();
+            } else {
+                finish(data);
+            }
+        } catch (error) {
+            message.textContent = error.message + ' Check the saved selection before continuing.';
+            cancel.disabled = false;
+        }
+    });
+
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (running || stopped || submit.disabled) return;
+        const confirming = form.dataset.confirmed !== 'true';
+        if (confirming && !dialog) {
+            if (!form.querySelector('[name="acknowledge"]').checked) return;
+            if (!window.confirm('Permanently delete the ' + number(total) + ' accounts in this saved selection? This cannot be undone.')) return;
+        }
+        running = true;
+        pausing = false;
+        message.textContent = '';
+        // Estimate from batches timed on this run. A saved selection may already be partially complete.
+        const initial = done;
+        started = performance.now();
+        showProgress('Deleting ' + number(total) + (total === 1 ? ' blog…' : ' blogs…'));
+        const timer = setInterval(updateTime, 1000);
+        let data;
+        try {
+            if (confirming) {
+                data = await send('confirm');
+                form.dataset.confirmed = 'true';
+            }
+            while (!pausing && !data?.finished && !data?.cancelled) {
+                data = await send('process');
+                const processed = done - initial;
+                if (processed > 0) {
+                    const spent = performance.now() - started;
+                    estimatedEnd = elapsed + spent + spent * data.remaining / processed;
+                }
+                updateBar();
+                updateTime();
+            }
+        } catch (error) {
+            pausing = false;
+            message.textContent = error.message + ' Processing stopped. Check the saved selection before continuing.';
+        } finally {
+            clearInterval(timer);
+            elapsed += performance.now() - started;
+            running = false;
+        }
+        if (data?.finished || data?.cancelled) {
+            message.textContent = '';
+            finish(data);
+        } else if (pausing) {
+            message.textContent = '';
+            showProgress('Deletion paused');
+        } else {
+            showProgress('Processing stopped');
+        }
+    });
+
+    window.addEventListener('beforeunload', event => {
+        if (running) { event.preventDefault(); event.returnValue = ''; }
+    });
+})();
 </script>

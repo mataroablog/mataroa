@@ -7,7 +7,11 @@ const source = fs.readFileSync(path.join(__dirname, '../../templates/partials/mo
 function setup({confirmed = false, checked = true, confirm = () => true, fetch} = {}) {
     let submitHandler, pauseHandler, cancelHandler;
     const progress = {textContent: ''};
-    const last = {textContent: ''};
+    const message = {textContent: ''};
+    const meter = {dataset: {batchSize: '100', deleted: '0', skipped: '0'}};
+    const heading = {focus() {}};
+    const nodes = {'campaign-meter': meter, 'review-question': heading};
+
     const submit = {disabled: false};
     const pause = {hidden: true, addEventListener: (_, fn) => { pauseHandler = fn; }};
     const cancel = {disabled: false, addEventListener: (_, fn) => { cancelHandler = fn; }};
@@ -15,11 +19,11 @@ function setup({confirmed = false, checked = true, confirm = () => true, fetch} 
         closest: () => null,
         addEventListener: (_, fn) => { submitHandler = fn; },
         querySelector: selector => selector.startsWith('button') ? submit : selector.includes('acknowledge') ? {checked} : {value: 'csrf'}};
-    vm.runInNewContext(source, {URLSearchParams, fetch,
+    vm.runInNewContext(source, {URLSearchParams, fetch, performance, setInterval, clearInterval,
         window: {confirm, addEventListener() {}},
-        document: {getElementById: id => ({'campaign-run': form, 'campaign-progress': progress, 'campaign-last': last, 'campaign-pause': pause, 'campaign-cancel': cancel}[id])},
+        document: {getElementById: id => ({'campaign-run': form, 'campaign-progress': progress, 'campaign-message': message, 'campaign-pause': pause, 'campaign-cancel': cancel}[id] || (nodes[id] ??= {}))},
     });
-    return {progress, last, submit, form, run: () => submitHandler({preventDefault() {}}), pause: () => pauseHandler(), cancel: () => cancelHandler()};
+    return {progress, message, submit, form, run: () => submitHandler({preventDefault() {}}), pause: () => pauseHandler(), cancel: () => cancelHandler()};
 }
 const response = data => ({ok: true, json: async () => ({deleted: 0, skipped: 0, remaining: 1004, ...data})});
 test('loading or cancelling confirmation sends no deletion requests', async () => {
@@ -46,7 +50,7 @@ test('one confirmation processes 1004 accounts in 11 batches', async () => {
     await ui.run();
     assert.equal(calls[0], 'confirm');
     assert.equal(calls.filter(x => x === 'process').length, 11);
-    assert.match(ui.progress.textContent, /1004 deleted .* 0 remaining/);
+    assert.match(ui.progress.textContent, /1,004 deleted .* 0 remaining/);
     assert.equal(ui.submit.disabled, true);
 });
 test('a saved confirmed selection resumes without widening or reconfirming', async () => {
@@ -55,7 +59,7 @@ test('a saved confirmed selection resumes without widening or reconfirming', asy
         return response({deleted: 1004, remaining: 0, finished: true});
     }});
     await ui.run();
-    assert.match(ui.last.textContent, /Finished/);
+    assert.match(ui.message.textContent, /Finished/);
 });
 test('pause stops after current request and a second submit cannot race it', async () => {
     let finish;
@@ -74,7 +78,7 @@ test('uncertain network outcome stops; saved server progress can be resumed', as
     const ui = setup({confirmed: true, fetch: async () => { calls++; throw Error('Network error'); }});
     await ui.run();
     assert.equal(calls, 1);
-    assert.match(ui.last.textContent, /Processing stopped/);
+    assert.match(ui.message.textContent, /Processing stopped/);
     assert.equal(ui.submit.disabled, false);
 });
 test('cancel is persisted and prevents another run', async () => {
