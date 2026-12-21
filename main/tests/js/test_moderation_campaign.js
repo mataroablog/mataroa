@@ -29,7 +29,7 @@ test('loading or cancelling confirmation sends no deletion requests', async () =
         assert.equal(ui.submit.disabled, false);
     }
 });
-test('one confirmation processes a frozen selection beyond 1000 accounts', async () => {
+test('one confirmation processes 1004 accounts in 11 batches', async () => {
     const calls = [];
     const ui = setup({fetch: async (url, options) => {
         assert.equal(options.method, 'POST');
@@ -40,11 +40,13 @@ test('one confirmation processes a frozen selection beyond 1000 accounts', async
             assert.equal(options.body.get('acknowledge'), 'yes');
             return response({});
         }
-        return response({deleted: calls.length - 1, remaining: 1005 - calls.length, finished: calls.length === 1005});
+        const deleted = Math.min(1004, (calls.length - 1) * 100);
+        return response({deleted, remaining: 1004 - deleted, finished: deleted === 1004});
     }});
     await ui.run();
     assert.equal(calls[0], 'confirm');
-    assert.equal(calls.filter(x => x === 'process').length, 1004);
+    assert.equal(calls.filter(x => x === 'process').length, 11);
+    assert.match(ui.progress.textContent, /1004 deleted .* 0 remaining/);
     assert.equal(ui.submit.disabled, true);
 });
 test('a saved confirmed selection resumes without widening or reconfirming', async () => {
@@ -62,7 +64,7 @@ test('pause stops after current request and a second submit cannot race it', asy
     const pending = ui.run();
     await ui.run();
     ui.pause();
-    finish(response({deleted: 1, remaining: 1003}));
+    finish(response({deleted: 100, remaining: 904}));
     await pending;
     assert.equal(calls, 1);
     assert.equal(ui.submit.disabled, false);

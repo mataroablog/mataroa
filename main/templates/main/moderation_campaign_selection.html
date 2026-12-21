@@ -8,8 +8,8 @@
     <h1>{{ selection.title }}</h1>
     <p><strong>{{ selection.totals.blogs|intcomma }} blogs</strong> · {{ selection.totals.posts|intcomma }} posts · {{ selection.totals.pages|intcomma }} pages · {{ selection.totals.images|intcomma }} images · {{ selection.totals.comments|intcomma }} comments</p>
     {% if selection.totals.excluded_changed %}<p>{{ selection.totals.excluded_changed|intcomma }} changed accounts were excluded while preparing this selection.</p>{% endif %}
-    <p>The selection is fixed. Blogs that match later will not be added. Protection and content are checked again before each deletion; changed accounts are skipped.</p>
-    <p>Deletion is permanent. Keep this page open to process the selection; you can pause and resume from this saved page. Confirmation expires after one hour; confirmed selections can run for up to 24 hours.</p>
+    <p>The selection is fixed. Blogs that match later will not be added. Each batch rechecks protection and content. Changed accounts are skipped.</p>
+    <p>Deletion is permanent. Keep this page open to process up to {{ batch_size }} blogs per batch. You can pause between batches and resume here. Confirmation expires after one hour. Confirmed selections can run for up to 24 hours.</p>
     <p id="campaign-progress" role="status">{{ progress.deleted|intcomma }} deleted · {{ progress.skipped|intcomma }} skipped · {{ progress.remaining|intcomma }} remaining</p>
     {% if selection.finished_at %}<p>Finished.</p>
     {% elif selection.cancelled_at %}<p>Cancelled. No remaining accounts will be deleted.</p>
@@ -18,7 +18,7 @@
     <form id="campaign-run" method="post" action="{% url 'moderation_campaign_action' selection.pk %}" data-confirmed="{{ selection.confirmed_at|yesno:'true,false' }}" data-count="{{ selection.totals.blogs }}">
         {% csrf_token %}
         {% if not selection.confirmed_at %}<p><label><input type="checkbox" name="acknowledge" required> I reviewed the examples and approve permanently deleting these {{ selection.totals.blogs|intcomma }} accounts and their content.</label></p>{% endif %}
-        <p><button type="submit" class="button-delete">{% if selection.confirmed_at %}Resume deletion{% else %}Confirm bulk deletion{% endif %}</button> <button type="button" id="campaign-pause" hidden>Pause after current account</button> <button type="button" id="campaign-cancel">Cancel remaining deletion</button></p>
+        <p><button type="submit" class="button-delete">{% if selection.confirmed_at %}Resume deletion{% else %}Confirm bulk deletion{% endif %}</button> <button type="button" id="campaign-pause" hidden>Pause after this batch</button> <button type="button" id="campaign-cancel">Cancel remaining deletion</button></p>
     </form>
     {% endif %}
     <p id="campaign-last" role="status"></p>

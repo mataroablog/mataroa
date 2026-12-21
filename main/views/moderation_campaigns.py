@@ -219,8 +219,8 @@ def create_selection(reviewer, title, candidates, campaign_key="", *, reviewed=N
         totals = dict.fromkeys(
             ("blogs", "posts", "pages", "images", "comments", "excluded_changed"), 0
         )
-        for offset in range(0, len(ids), 100):
-            owner_ids = ids[offset : offset + 100]
+        for offset in range(0, len(ids), deletion.PROCESS_BATCH_SIZE):
+            owner_ids = ids[offset : offset + deletion.PROCESS_BATCH_SIZE]
             current = {f.owner_id: f for f in candidates.filter(owner_id__in=owner_ids)}
             owners = list(scanner.owner_queryset().filter(pk__in=current))
             stats = scanner.metadata(owners)
@@ -305,6 +305,7 @@ def selection_detail(request, selection_id):
             "selection": selection,
             "examples": selection.examples,
             "progress": progress(selection),
+            "batch_size": deletion.PROCESS_BATCH_SIZE,
             "expired": expired(selection),
             "page_obj": Paginator(selection.items.order_by("pk"), 100).get_page(
                 request.GET.get("page")
@@ -320,7 +321,7 @@ def action(request, selection_id):
         return response
     with transaction.atomic():
         # Serialize processing, confirmation and cancellation, including retries
-        # from multiple tabs. One HTTP request processes at most one account.
+        # from multiple tabs. Commit deletions and progress together.
         selection = get_object_or_404(
             models.ModerationDeletionSelection.objects.select_for_update(),
             pk=selection_id,
@@ -352,27 +353,45 @@ def action(request, selection_id):
             return JsonResponse(
                 {"error": "Confirm this exact selection before deleting."}, status=400
             )
-        item = selection.items.filter(status="pending").order_by("pk").first()
-        if item:
-            outcome = deletion.delete_snapshot(
-                item.snapshot, campaign_key=selection.campaign_key
+        items = list(
+            selection.items.filter(status="pending").order_by("pk")[
+                : deletion.PROCESS_BATCH_SIZE
+            ]
+        )
+        if not items:
+            if not selection.finished_at:
+                return JsonResponse(
+                    {"error": "Selection is incomplete. Review again."}, status=409
+                )
+            return JsonResponse({**progress(selection), "last": None})
+        if any(
+            item.snapshot["owner"] != item.owner_id_snapshot
+            or item.snapshot["reviewer"] != request.user.pk
+            for item in items
+        ):
+            return JsonResponse(
+                {"error": "Selection changed. Review again."}, status=409
             )
+        outcomes = deletion.delete_snapshots(
+            [item.snapshot for item in items], campaign_key=selection.campaign_key
+        )
+        for item in items:
+            outcome = outcomes[item.owner_id_snapshot]
             deleted = outcome["ok"] and not outcome.get("already_deleted")
             item.status = "deleted" if deleted else "skipped"
             item.result = (
                 "Deleted" if deleted else outcome.get("error", "Already deleted")
             )
-            item.save(update_fields=["status", "result"])
             selection.deleted += int(deleted)
             selection.skipped += int(not deleted)
+        selection.items.bulk_update(items, ["status", "result"])
+        last = items[-1]
         if selection.deleted + selection.skipped == selection.totals["blogs"]:
             selection.finished_at = timezone.now()
         selection.save(update_fields=["deleted", "skipped", "finished_at"])
         return JsonResponse(
             {
                 **progress(selection),
-                "last": {"username": item.username, "result": item.result}
-                if item
-                else None,
+                "last": {"username": last.username, "result": last.result},
             }
         )

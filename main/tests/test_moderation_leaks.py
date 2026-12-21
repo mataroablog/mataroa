@@ -162,8 +162,7 @@ class LeakQueueTest(TestCase):
         self.client.post(
             response["action"], {"action": "confirm", "acknowledge": "yes"}
         )
-        for _ in range(2):
-            result = self.client.post(response["action"], {"action": "process"}).json()
+        result = self.client.post(response["action"], {"action": "process"}).json()
         self.assertTrue(result["finished"])
         self.assertEqual(result["skipped"], 1)
         self.assertEqual(result["deleted"], 1)
@@ -182,8 +181,7 @@ class LeakQueueTest(TestCase):
         }
         url = self.client.post(self.prepare, data).json()["action"]
         self.client.post(url, {"action": "confirm", "acknowledge": "yes"})
-        for _ in range(2):
-            self.client.post(url, {"action": "process"})
+        self.client.post(url, {"action": "process"})
         following = self.client.get(next_url)
         self.assertEqual(
             [r.owner_id for r in following.context["rows"]],
