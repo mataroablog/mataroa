@@ -4,9 +4,21 @@
     const all = document.getElementById('review-all');
     const error = document.getElementById('review-error');
     const boxes = () => [...document.querySelectorAll('.review-select')];
-    const totals = rows => ['posts', 'pages', 'images', 'comments'].map(key =>
-        rows.reduce((sum, row) => sum + Number(row[key]), 0).toLocaleString() + ' ' + key
-    ).join(' · ');
+    const totals = rows => ['posts', 'pages', 'images', 'comments'].map(key => {
+        const n = rows.reduce((sum, row) => sum + Number(row[key]), 0);
+        return n ? n.toLocaleString() + ' ' + (n === 1 ? key.slice(0, -1) : key) : '';
+    }).filter(Boolean).join(' · ');
+    try {
+        const result = JSON.parse(sessionStorage.getItem('moderation-result'));
+        sessionStorage.removeItem('moderation-result');
+        if (result && result.page === location.href) {
+            const notice = document.getElementById('review-result');
+            notice.textContent = result.message;
+            notice.hidden = false;
+        }
+    } catch {
+        // Storage is optional in private browsing.
+    }
     const selected = () => boxes().filter(box => box.checked);
     let anchor;
     let preparing = false;
@@ -22,7 +34,7 @@
         submit.disabled = !count || preparing;
         submit.textContent = preparing ? 'Checking selection…' : 'Delete ' + count + ' selected…';
         document.getElementById('review-count').textContent =
-            count + ' of ' + size + ' eligible selected · ' + totals(checked.map(box => box.dataset));
+            [count + ' of ' + size + ' eligible selected', totals(checked.map(box => box.dataset))].filter(Boolean).join(' · ');
     }
 
     document.querySelector('.review-table').addEventListener('click', async event => {
@@ -103,13 +115,19 @@
             }
             const form = document.getElementById('campaign-run');
             form.action = data.action;
-            form.dispatchEvent(new Event('prepared'));
+            form.dataset.count = data.totals.blogs;
             document.getElementById('review-detail').href = data.detail;
             document.getElementById('review-question').textContent =
-                'Permanently delete ' + data.totals.blogs + (data.totals.blogs === 1 ? ' blog?' : ' blogs?');
+                'Permanently delete ' + data.totals.blogs.toLocaleString() + (data.totals.blogs === 1 ? ' blog?' : ' blogs?');
             const kept = boxes().length - selected().length;
-            document.getElementById('review-impact').textContent = totals([data.totals])
-                + ' · ' + kept + ' unchecked · ' + data.totals.excluded_changed + ' excluded after rechecking';
+            const impact = document.getElementById('review-impact');
+            impact.textContent = [
+                totals([data.totals]),
+                kept && kept.toLocaleString() + ' unchecked',
+                data.totals.excluded_changed && data.totals.excluded_changed.toLocaleString() + ' excluded after rechecking',
+            ].filter(Boolean).join(' · ');
+            impact.hidden = !impact.textContent;
+            form.dispatchEvent(new Event('prepared'));
             document.getElementById('review-confirm').showModal();
         } catch (problem) {
             error.textContent = problem.message;

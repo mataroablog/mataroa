@@ -11,6 +11,7 @@
         {% if scan.completed_at %}Last scan {{ scan.completed_at|date:'Y-m-d H:i' }}{% elif scan.started_at %}Scanning · {{ scan.checked|intcomma }} checked{% else %}Awaiting scan{% endif %}
         {% if outdated %} · {{ outdated|intcomma }} older findings excluded pending rescan{% endif %}
     </div>
+    <p id="review-result" role="status" hidden></p>
     <div class="filterbar">
         {% for key, label, count, url in tabs %}
             <a href="{{ url }}"{% if values.queue == key %} aria-current="page"{% endif %}>{{ label }} ({{ count|intcomma }})</a>
