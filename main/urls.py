@@ -154,7 +154,24 @@ urlpatterns += [
         moderation_spam.bulk_delete,
         name="moderation_bulk_delete",
     ),
-    path("moderation/promotional-spam/", moderation_spam.queue, name="moderation_spam"),
+    path(
+        "moderation/promotional-spam/",
+        moderation_review.index,
+        {"kind": "spam"},
+        name="moderation_spam",
+    ),
+    path(
+        "moderation/promotional-spam/<int:user_id>/",
+        moderation_review.inspect,
+        {"kind": "spam"},
+        name="moderation_spam_inspect",
+    ),
+    path(
+        "moderation/promotional-spam/prepare/",
+        moderation_review.prepare,
+        {"kind": "spam"},
+        name="moderation_spam_prepare",
+    ),
     path(
         "moderation/promotional-spam/<int:user_id>/dismiss/",
         moderation_spam.dismiss,

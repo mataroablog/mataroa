@@ -463,9 +463,13 @@ button {
     padding: 3px 6px;
 }
 
-.review-queue select, .review-queue input[type="search"] {
+.review-queue select, .review-queue input[type="search"], .review-queue input[type="number"] {
     max-width: 100%;
     padding: 4px;
+}
+
+.review-queue input[type="number"] {
+    width: 6rem;
 }
 
 .review-queue input[type="submit"] {
@@ -481,6 +485,7 @@ button {
 .review-table .check { width: 22px; }
 .review-table .account { width: 15%; }
 .review-table .number { width: 50px; }
+.review-table .categories { width: 19%; }
 .review-table .matches { width: 74px; }
 .review-table .joined { width: 86px; }
 .review-table .brand { width: 9%; }

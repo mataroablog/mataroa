@@ -12,6 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from main import (
+    blog_classification,
     gallery_campaigns,
     gambling_review,
     leak_review,
@@ -21,6 +22,7 @@ from main import (
 )
 from main import moderation_deletion as deletion
 from main import promotional_spam as scanner
+from main.views import moderation_spam
 from main.views.moderation_campaigns import create_selection
 from main.views.moderation_inbox import _canonical_redirect
 
@@ -31,7 +33,11 @@ QUEUES = {
     "other": "Other",
     "dismissed": "Dismissed",
 }
-TITLES = {"leaks": "Suspected leaks", "gambling": "Gambling"}
+TITLES = {
+    "leaks": "Suspected leaks",
+    "gambling": "Gambling",
+    "spam": "Blog classifications",
+}
 EXCEPTIONS = {"leaks": "exception", "gambling": "gambling_except"}
 SORTS = {
     "score": ("Score", None),
@@ -42,6 +48,8 @@ SALT = "moderation-review-page-v1"
 
 
 def findings(kind):
+    if kind == "spam":
+        return moderation_spam.review_findings()
     qs = models.PromotionalSpamFinding.objects.filter(
         rule_version=scanner.VERSION, groups__kind=kind
     ).annotate(bucket=F("groups__key"))
@@ -70,6 +78,8 @@ def findings(kind):
 
 def campaign_for(kind, evidence):
     campaign = evidence["campaign"]
+    if kind == "spam":
+        return campaign
     article = campaign.get("family") == gambling_review.FAMILY
     if kind == "gambling":
         return campaign if article else {}
@@ -88,24 +98,24 @@ def filters(kind, params, keywords):
         "sort": params.get("sort") if params.get("sort") in SORTS else "score",
         "size": next((n for n in PAGE_SIZES if str(n) == params.get("size")), 500),
         "exception": params.get("exception", "")[:253]
-        if params.get("queue") == "weak"
+        if kind in EXCEPTIONS and params.get("queue") == "weak"
         else "",
     }
 
 
-def filtered(qs, kind, values):
-    if values["queue"] == "dismissed":
-        qs = qs.filter(dismissed_at__isnull=False)
-    else:
-        qs = qs.filter(dismissed_at__isnull=True, bucket=values["queue"])
+def search_findings(qs, kind, values):
     if text := values["q"]:
-        search = (
-            Q(owner__username__icontains=text)
-            | Q(owner__blog_title__icontains=text)
-            | Q(**{f"evidence__{kind}__examples__icontains": text})
+        search = Q(owner__username__icontains=text) | Q(
+            owner__blog_title__icontains=text
         )
-        if kind == "leaks":
-            search |= Q(evidence__leaks__filenames__icontains=text)
+        if kind == "spam":
+            search |= Q(evidence__examples__icontains=text) | Q(
+                evidence__profile_excerpt__icontains=text
+            )
+        else:
+            search |= Q(**{f"evidence__{kind}__examples__icontains": text})
+            if kind == "leaks":
+                search |= Q(evidence__leaks__filenames__icontains=text)
         qs = qs.filter(search | Q(evidence__campaign__counterexample__icontains=text))
     if values["domain"] or values["brand"]:
         kinds = (
@@ -121,13 +131,27 @@ def filtered(qs, kind, values):
                 key__in=[d for d in domains if brand in gambling_review.brand_key(d)]
             )
         qs = qs.filter(pk__in=destinations.values("finding_id"))
-    if values["keyword"]:
+    if kind != "spam" and values["keyword"]:
         qs = qs.filter(**{f"evidence__{kind}__terms__contains": [values["keyword"]]})
+    return qs
+
+
+def filtered(qs, kind, values):
+    if values["queue"] == "all":
+        qs = moderation_spam.all_results(qs, values)
+    elif values["queue"] == "dismissed":
+        qs = qs.filter(dismissed_at__isnull=False)
+    else:
+        qs = qs.filter(dismissed_at__isnull=True, bucket=values["queue"])
     if values["exception"]:
         qs = qs.filter(groups__kind=EXCEPTIONS[kind], groups__key=values["exception"])
     rank = SORTS[values["sort"]][1]
     if rank is None:
-        rank = Cast(f"evidence__{kind}__score", IntegerField())
+        rank = (
+            F("score")
+            if kind == "spam"
+            else Cast(f"evidence__{kind}__score", IntegerField())
+        )
     return qs.annotate(rank=rank)
 
 
@@ -162,6 +186,7 @@ def batch(qs, values, params):
             "owner__is_grandfathered",
             "owner__is_approved",
             "evidence",
+            "score",
             "campaign_key",
             "campaign_strong",
             "source_signature",
@@ -206,38 +231,57 @@ def index(request, kind):
             .distinct()
         )
     values = filters(kind, request.GET, keywords)
+    queues = QUEUES
+    if kind == "spam":
+        queues = moderation_spam.QUEUES
+        base = moderation_spam.review_filters(base, values, request.GET)
     queue = values["queue"]
+    searched = search_findings(base, kind, values)
+    if kind == "spam":
+        base = searched
     counts = dict(
         base.filter(dismissed_at__isnull=True)
         .values_list("bucket")
         .annotate(n=Count("pk"))
     )
     counts["dismissed"] = base.filter(dismissed_at__isnull=False).count()
-    if kind == "gambling" and "queue" not in request.GET:
+    if kind == "spam":
+        counts["all"] = sum(counts.values())
+    if not queue or (kind == "gambling" and "queue" not in request.GET):
         queue = values["queue"] = next(
-            (key for key in ("strong", "weak", "other") if counts.get(key)), "strong"
+            (
+                key
+                for key in queues
+                if key not in ("dismissed", "all") and counts.get(key)
+            ),
+            "strong",
         )
+    tab_filters = {
+        k: v
+        for k, v in values.items()
+        if k not in ("status", "recommendation", "exception")
+    }
     tabs = [
         (
             key,
             label,
             counts.get(key, 0),
-            "?" + urlencode({**values, "queue": key, "exception": ""}),
+            "?" + urlencode({**tab_filters, "queue": key}),
         )
-        for key, label in QUEUES.items()
+        for key, label in queues.items()
     ]
     exceptions = []
     if queue == "weak":
         exceptions = (
             models.PromotionalSpamGroup.objects.filter(
                 kind=EXCEPTIONS[kind],
-                finding__in=filtered(base, kind, {**values, "exception": ""}),
+                finding__in=filtered(searched, kind, {**values, "exception": ""}),
             )
             .values("key")
             .annotate(n=Count("pk"))
             .order_by("-n", "key")[:50]
         )
-    qs = filtered(base, kind, values)
+    qs = filtered(searched, kind, values)
     rows, previous, following = batch(qs, values, request.GET)
     comments = dict(
         models.Comment.objects.filter(post__owner_id__in=[f.owner_id for f in rows])
@@ -248,7 +292,9 @@ def index(request, kind):
     reviewed = {}
     for row in rows:
         evidence = row.evidence
-        row.review = evidence[kind]
+        row.review = (
+            moderation_spam.review_evidence(row) if kind == "spam" else evidence[kind]
+        )
         row.campaign = campaign_for(kind, evidence)
         if kind == "gambling":
             destination = next(
@@ -263,12 +309,12 @@ def index(request, kind):
             row.brand = destination.get("brand")
             row.domain = destination.get("domain")
         else:
-            domains = row.campaign.get("domains") or evidence["domains"]
-            row.domain = (
-                domains[0]["domain"]
-                if domains
-                else next(iter(evidence["profile_domains"]), "")
-            )
+            domains = [
+                d["domain"]
+                for d in row.campaign.get("domains", []) + evidence["domains"]
+            ]
+            domains.extend(evidence["profile_domains"])
+            row.domain = next((d for d in domains if values["domain"].lower() in d), "")
         row.comments = comments.get(row.owner_id, 0)
         if not row.owner.moderation_protection and not row.dismissed_at:
             reviewed[str(row.owner_id)] = deletion.review_signature(row)
@@ -283,10 +329,20 @@ def index(request, kind):
             "rows": rows,
             "values": values,
             "tabs": tabs,
+            "categories": blog_classification.CATEGORIES.items(),
+            "recommendations": moderation_campaigns.RECOMMENDATIONS.items(),
+            "groups": moderation_spam.related_groups(qs, values)
+            if kind == "spam"
+            else [],
+            "clear_group": "?"
+            + urlencode(
+                {k: v for k, v in values.items() if k not in ("kind", "group")}
+            ),
             "exceptions": exceptions,
             "sizes": PAGE_SIZES,
             "sorts": [(key, option[0]) for key, option in SORTS.items()],
             "keywords": keywords,
+            "first": "?" + urlencode(values),
             "previous": previous,
             "following": following,
             "total": qs.count(),
@@ -295,7 +351,10 @@ def index(request, kind):
                 rule_version=scanner.VERSION
             ).count(),
             "preselect": queue == "strong"
-            and counts.get("strong", 0) >= moderation_campaigns.MIN_GROUP_SIZE,
+            and (
+                kind == "spam"
+                or counts.get("strong", 0) >= moderation_campaigns.MIN_GROUP_SIZE
+            ),
             "ticket": signing.dumps(
                 [request.user.pk, queue, reviewed], salt=f"{SALT}:{kind}", compress=True
             ),
@@ -318,7 +377,9 @@ def inspect(request, kind, user_id):
         {
             "finding": finding,
             "kind": kind,
-            "review": finding.evidence[kind],
+            "review": moderation_spam.review_evidence(finding, detail=True)
+            if kind == "spam"
+            else finding.evidence[kind],
             "campaign": campaign_for(kind, finding.evidence),
         },
     )
@@ -351,17 +412,19 @@ def prepare(request, kind):
         .filter(
             owner_id__in=ids,
             dismissed_at__isnull=True,
-            bucket=queue,
         )
         .exclude(owner__in=moderation_bulk.protected_owners())
     )
+    if queue != "all":
+        candidates = candidates.filter(bucket=queue)
     key = ""
     if kind == "leaks" and queue == "strong":
         key = gallery_campaigns.KEY
         candidates = candidates.filter(campaign_strong=True, campaign_key=key)
+    queues = moderation_spam.QUEUES if kind == "spam" else QUEUES
     return create_selection(
         request.user,
-        f"{TITLES[kind]} — {QUEUES[queue]}",
+        f"{TITLES[kind]} — {queues[queue]}",
         candidates,
         campaign_key=key,
         reviewed={int(pk): page[pk] for pk in ids},

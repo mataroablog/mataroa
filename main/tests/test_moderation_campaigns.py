@@ -165,7 +165,7 @@ class CampaignSelectionTest(TestCase):
                 reverse("moderation_spam"),
                 {"category": "all", "status": "all", "recommendation": key},
             )
-            self.assertEqual({f.owner_id for f in response.context["page_obj"]}, owners)
+            self.assertEqual({f.owner_id for f in response.context["rows"]}, owners)
 
     def test_review_examples_and_preview_never_delete(self):
         response = self.client.get(reverse("moderation_campaigns"))

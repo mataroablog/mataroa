@@ -1,118 +1,176 @@
+from urllib.parse import urlencode
+
 from django.core import signing
-from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Case, CharField, Count, Q, Value, When
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_POST
 
 from main import (
     blog_classification,
     models,
+    moderation_bulk,
     moderation_campaigns,
     moderation_deletion,
     promotional_spam,
 )
 from main.views.moderation_inbox import _canonical_redirect
 
+QUEUES = {
+    "strong": "Strong candidates",
+    "review": "Needs review",
+    "other": "Other",
+    "dismissed": "Dismissed",
+    "all": "All",
+}
 
-def filtered_findings(params):
-    status = params.get("status", "pending")
-    if status not in ("pending", "dismissed", "all"):
-        status = "pending"
-    category = params.get("category", "promotional")
-    if category not in blog_classification.CATEGORIES and category != "all":
-        category = "promotional"
-    findings = models.PromotionalSpamFinding.objects.filter(
+
+def review_findings():
+    """Apply the bulk moderation recommendations before any page filters."""
+    return models.PromotionalSpamFinding.objects.filter(
         rule_version=promotional_spam.VERSION
-    )
-    if status != "all":
-        findings = findings.filter(dismissed_at__isnull=status == "pending")
-    if category != "all":
-        findings = findings.filter(groups__kind="category", groups__key=category)
-    recommendation = params.get("recommendation", "all")
-    if recommendation in moderation_campaigns.RECOMMENDATIONS:
-        findings = findings.filter(
-            pk__in=moderation_campaigns.recommendation_sets()[recommendation]
+    ).annotate(
+        bucket=Case(
+            When(owner__in=moderation_bulk.protected_owners(), then=Value("other")),
+            When(
+                moderation_bulk.strong_q(moderation_bulk.strong_keys()),
+                then=Value("strong"),
+            ),
+            When(moderation_bulk.flagged_q(), then=Value("review")),
+            default=Value("other"),
+            output_field=CharField(),
         )
-    else:
-        recommendation = "all"
-    kind = params.get("kind", "")
-    key = params.get("group", "")[:253]
-    if kind in ("domain", "template") and key:
-        findings = findings.filter(groups__kind=kind, groups__key=key)
-    else:
-        kind = key = ""
-    return findings, {
-        "category": category,
-        "recommendation": recommendation,
-        "status": status,
-        "group_kind": kind,
-        "group_key": key,
-    }
+    )
 
 
-@never_cache
-@require_GET
-def queue(request):
-    if response := _canonical_redirect(request):
-        return response
-    findings, filters = filtered_findings(request.GET)
+def classification_filters(qs, values, params):
+    """Shared with the existing deletion preview and bookmarked group links."""
+    category = params.get("category", "promotional")
+    if category != "all" and category not in blog_classification.CATEGORIES:
+        category = "promotional"
+    values["category"] = category
+    if category != "all":
+        qs = qs.filter(groups__kind="category", groups__key=category)
+    if params.get("kind") in ("domain", "template") and params.get("group"):
+        values.update(kind=params["kind"], group=params["group"][:253])
+        qs = qs.filter(groups__kind=values["kind"], groups__key=values["group"])
+    return qs
+
+
+def review_filters(qs, values, params):
+    qs = classification_filters(qs, values, params)
+    values["keyword"] = params.get("keyword", "").strip()[:100]
+    if word := values["keyword"]:
+        qs = qs.filter(
+            Q(evidence__examples__icontains=word)
+            | Q(evidence__profile_excerpt__icontains=word)
+            | Q(evidence__reasons__icontains=word)
+        )
+    try:
+        minimum = int(params.get("min_score", ""))
+    except ValueError:
+        minimum = 0
+    values["min_score"] = max(0, min(minimum, 100)) or ""
+    if values["min_score"]:
+        qs = qs.filter(score__gte=values["min_score"])
+    if params.get("queue") in QUEUES:
+        values["queue"] = params["queue"]
+    elif any(
+        key in params for key in ("status", "recommendation", "category", "group")
+    ):
+        values["queue"] = "all"
+    else:
+        values["queue"] = ""
+    if values["queue"] == "all":
+        status_filters(values, params)
+    return qs
+
+
+def status_filters(values, params):
+    status = params.get("status", "all" if params.get("queue") == "all" else "pending")
+    values["status"] = (
+        status if status in ("pending", "dismissed", "all") else "pending"
+    )
+    recommendation = params.get("recommendation")
+    values["recommendation"] = (
+        recommendation
+        if recommendation in moderation_campaigns.RECOMMENDATIONS
+        else "all"
+    )
+
+
+def all_results(qs, values):
+    if values["status"] != "all":
+        qs = qs.filter(dismissed_at__isnull=values["status"] == "pending")
+    recommendation = values["recommendation"]
+    if recommendation == "protected":
+        return qs.filter(owner__in=moderation_bulk.protected_owners())
+    if recommendation == "none":
+        return qs.filter(bucket="other").exclude(
+            owner__in=moderation_bulk.protected_owners()
+        )
+    if recommendation != "all":
+        return qs.filter(bucket=recommendation)
+    return qs
+
+
+def related_groups(qs, values):
     groups = list(
         models.PromotionalSpamGroup.objects.filter(
-            finding__in=findings, kind__in=["domain", "template"]
+            finding__in=qs, kind__in=["domain", "template"]
         )
         .values("kind", "key")
         .annotate(blogs=Count("finding", distinct=True))
         .filter(blogs__gte=2)
         .order_by("-blogs", "kind", "key")[:20]
     )
-    page_obj = Paginator(
-        findings.select_related("owner").order_by("-score", "-pk"), 25
-    ).get_page(request.GET.get("page"))
-    recommendations = moderation_campaigns.recommendation_sets()
-    page_ids = [finding.pk for finding in page_obj]
-    recommended = {
-        pk: label
-        for key, label in moderation_campaigns.RECOMMENDATIONS.items()
-        for pk in recommendations[key]
-        .filter(pk__in=page_ids)
-        .values_list("pk", flat=True)
-    }
-    for finding in page_obj:
-        finding.recommendation_label = recommended.get(
-            finding.pk, "Awaiting reclassification"
+    for group in groups:
+        group["url"] = "?" + urlencode(
+            {**values, "kind": group["kind"], "group": group["key"]}
         )
-        finding.category_labels = [
-            (blog_classification.CATEGORIES.get(key, key), reason)
-            for key, reason in finding.evidence.get("category_reasons", {}).items()
-        ]
-    params = request.GET.copy()
-    params.pop("page", None)
-    return render(
-        request,
-        "main/moderation_spam.html",
-        {
-            "page_obj": page_obj,
-            **filters,
-            "groups": groups,
-            "categories": blog_classification.CATEGORIES.items(),
-            "recommendations": moderation_campaigns.RECOMMENDATIONS.items(),
-            "querystring": params.urlencode(),
-            "return_query": request.GET.urlencode(),
-            "scan": models.PromotionalSpamScan.objects.filter(pk=1).first(),
-            "outdated": models.PromotionalSpamFinding.objects.exclude(
-                rule_version=promotional_spam.VERSION
-            ).count(),
-            "eligible": findings.filter(
-                owner__in=models.User.objects.exclude(moderation_deletion.PROTECTED)
-            ).count(),
-            "max_batch": moderation_deletion.MAX_BATCH,
+    return groups
+
+
+def review_evidence(finding, *, detail=False):
+    evidence = finding.evidence
+    review = {
+        "score": finding.score,
+        "examples": evidence["examples"],
+        "categories": {
+            blog_classification.CATEGORIES.get(key, key): reason
+            for key, reason in evidence["category_reasons"].items()
         },
+    }
+    if not detail:
+        return review
+    key = "protected" if finding.owner.moderation_protection else finding.bucket
+    review["recommendation"] = moderation_campaigns.RECOMMENDATIONS[
+        "none" if key == "other" else key
+    ]
+    points = evidence.get("reason_points", [])
+    domains = dict.fromkeys(evidence["profile_domains"], "Blog settings")
+    domains.update(
+        {
+            d["domain"]: f"{d['count']} of {evidence['sampled']} samples"
+            for d in evidence["domains"]
+        }
     )
+    domains.update(
+        {
+            d["domain"]: f"{d['count']} archive matches"
+            for d in evidence["campaign"].get("domains", [])
+        }
+    )
+    review["domains"] = domains
+    review["reasons"] = [
+        {"reason": reason, "points": points[i] if i < len(points) else None}
+        for i, reason in enumerate(evidence["reasons"])
+    ]
+    return review
 
 
 @never_cache
@@ -120,7 +178,10 @@ def queue(request):
 def bulk_preview(request):
     if response := _canonical_redirect(request):
         return response
-    findings, filters = filtered_findings(request.POST)
+    filters = {}
+    findings = classification_filters(review_findings(), filters, request.POST)
+    status_filters(filters, request.POST)
+    findings = all_results(findings, filters)
     if request.POST.get("scope") != "matching":
         try:
             ids = {int(value) for value in request.POST.getlist("selected")}
@@ -232,7 +293,7 @@ def dismiss(request, user_id):
                 finding.score, finding.evidence
             )
         finding.save(update_fields=["dismissed_at", "dismissed_baseline"])
-    if request.POST.get("queue") in ("leaks", "gambling"):
+    if request.POST.get("queue") in ("leaks", "gambling", "spam"):
         return JsonResponse({"dismissed": finding.dismissed_at is not None})
     return redirect(
         reverse("moderation_spam") + "?" + request.POST.get("return_query", "")[:2000]

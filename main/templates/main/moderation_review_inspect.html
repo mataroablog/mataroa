@@ -8,10 +8,24 @@
             <a href="{% url 'admin:main_user_change' finding.owner_id %}" target="_blank" rel="noopener">Account</a>
             <button type="button" data-queue="{{ kind }}" data-dismiss="{% url 'moderation_spam_dismiss' finding.owner_id %}" data-revision="{{ finding.source_signature }}" value="{% if finding.dismissed_at %}restore{% else %}dismiss{% endif %}">{% if finding.dismissed_at %}Restore{% else %}Dismiss{% endif %}</button>
         </p>
-        {% for reason in review.reasons %}<div>+{{ reason.points }} {{ reason.reason }}</div>{% endfor %}
-        <p>{{ review.terms|join:', ' }}</p>
+        {% if kind == 'spam' %}
+        <p><strong>{{ review.recommendation }}</strong> · {{ finding.evidence.posts }} posts · {{ finding.evidence.pages }} pages · {{ finding.evidence.images }} uploads · Scanned {{ finding.scanned_at|date:'Y-m-d H:i' }}</p>
+        {% if finding.dismissed_at %}<p>Dismissed {{ finding.dismissed_at|date:'Y-m-d H:i' }}</p>{% endif %}
+        {% if campaign %}
+        <p><a href="{% url 'moderation_campaign' finding.campaign_key %}">{{ campaign.title }}</a> · {{ campaign.matched }}/{% if campaign.scope == 'full_archive' %}{{ campaign.total }} archive items{% else %}{{ campaign.sampled }} sampled items{% endif %} match. {{ campaign.reason }}</p>
+        {% endif %}
+        {% for label, explanation in review.categories.items %}<p><strong>{{ label }}</strong> · {{ explanation }}</p>{% endfor %}
+        <p><strong>Promotional score {{ review.score }}</strong> · Qualifying blogs score 50 to 100.</p>
+        {% endif %}
+        {% for reason in review.reasons %}<div>{% if reason.points %}+{{ reason.points }} {% endif %}{{ reason.reason }}</div>{% endfor %}
+        {% if review.terms %}<p>{{ review.terms|join:', ' }}</p>{% endif %}
         {% if review.filenames %}<p>Uploads · {{ review.filenames|join:', ' }}</p>{% endif %}
-        {% if kind == 'gambling' and review.destinations %}
+        {% if kind == 'spam' %}
+        {% if finding.evidence.profile_excerpt %}<p>Blog settings · {{ finding.evidence.profile_excerpt }}</p>{% endif %}
+        {% for domain, count in review.domains.items %}
+        <div><a href="{% url 'moderation_spam' %}?category=all&amp;kind=domain&amp;group={{ domain|urlencode }}">{{ domain }}</a> · {{ count }}</div>
+        {% endfor %}
+        {% elif kind == 'gambling' and review.destinations %}
         {% if campaign %}<p>{{ campaign.reason }} {{ campaign.matched }}/{{ campaign.total }} posts and pages match.</p>{% endif %}
         {% if campaign.strong and finding.bucket == 'weak' %}<p>Fewer than three active blogs share this pattern.</p>{% endif %}
         {% for item in review.destinations %}<div>{{ item.brand }} · {{ item.domain }}</div>{% endfor %}
