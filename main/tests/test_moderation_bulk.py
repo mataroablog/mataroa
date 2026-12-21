@@ -142,8 +142,7 @@ class BulkSelectionTest(TestCase):
         )
         self.assertEqual(models.User.objects.count(), 8)
         self.client.post(action, {"action": "confirm", "acknowledge": "yes"})
-        for _ in range(2):
-            result = self.client.post(action, {"action": "process"}).json()
+        result = self.client.post(action, {"action": "process"}).json()
         self.assertEqual((result["deleted"], result["finished"]), (2, True))
         self.assertFalse(
             models.User.objects.filter(
@@ -178,8 +177,7 @@ class BulkSelectionTest(TestCase):
             dismissed_at=timezone.now()
         )
         self.client.post(action, {"action": "confirm", "acknowledge": "yes"})
-        for _ in range(2):
-            result = self.client.post(action, {"action": "process"}).json()
+        result = self.client.post(action, {"action": "process"}).json()
         self.assertEqual((result["deleted"], result["skipped"]), (0, 2))
 
     def test_page_size(self):

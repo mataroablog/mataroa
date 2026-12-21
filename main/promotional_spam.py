@@ -137,10 +137,17 @@ def metadata(owners):
     return stats
 
 
-def owner_queryset():
+def owner_queryset(*extra_fields):
     return (
         models.User.objects.order_by("pk")
-        .only("pk", "username", "blog_title", "custom_domain", "redirect_domain")
+        .only(
+            "pk",
+            "username",
+            "blog_title",
+            "custom_domain",
+            "redirect_domain",
+            *extra_fields,
+        )
         .annotate(
             byline_hash=MD5(
                 Coalesce("blog_byline", Value("", output_field=TextField()))

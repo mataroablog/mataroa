@@ -10,13 +10,13 @@
 <dialog id="review-confirm" aria-labelledby="review-question">
     <h2 id="review-question"></h2>
     <p id="review-impact"></p>
-    <p>Permanently removes accounts and their content. Changed or protected blogs are skipped.</p>
+    <p>Permanently removes accounts and their content in batches of up to {{ batch_size }} blogs. Changed or protected blogs are skipped.</p>
     <p><a id="review-detail" target="_blank" rel="noopener">View exact selection and resume link ↗</a></p>
     <form method="post" id="campaign-run" data-next="{{ following }}">
         {% csrf_token %}
         <button type="button" id="campaign-cancel" autofocus>Cancel</button>
         <button type="submit" class="button-delete">Confirm deletion</button>
-        <button type="button" id="campaign-pause" hidden>Pause after current blog</button>
+        <button type="button" id="campaign-pause" hidden>Pause after this batch</button>
     </form>
     <p id="campaign-progress" role="status"></p>
     <p id="campaign-last"></p>

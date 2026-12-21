@@ -173,8 +173,7 @@ class GamblingOverviewTest(TestCase):
             models.User.objects.filter(username__startswith="most").count(), 3
         )
         self.client.post(action, {"action": "confirm", "acknowledge": "yes"})
-        for _ in range(2):
-            result = self.client.post(action, {"action": "process"}).json()
+        result = self.client.post(action, {"action": "process"}).json()
         self.assertTrue(result["finished"])
         self.assertEqual(result["deleted"], 2)
         remaining = set(models.User.objects.values_list("username", flat=True))
@@ -192,8 +191,7 @@ class GamblingOverviewTest(TestCase):
         )
         models.User.objects.filter(pk=self.mostbet[2].pk).update(is_approved=True)
         self.client.post(action, {"action": "confirm", "acknowledge": "yes"})
-        for _ in range(3):
-            result = self.client.post(action, {"action": "process"}).json()
+        result = self.client.post(action, {"action": "process"}).json()
         self.assertEqual((result["deleted"], result["skipped"]), (0, 3))
         self.assertEqual(
             models.User.objects.filter(pk__in=[u.pk for u in self.mostbet]).count(), 3
@@ -310,8 +308,7 @@ class GamblingQueueTest(TestCase):
             campaign_strong=False
         )
         self.client.post(action, {"action": "confirm", "acknowledge": "yes"})
-        for _ in range(2):
-            result = self.client.post(action, {"action": "process"}).json()
+        result = self.client.post(action, {"action": "process"}).json()
         self.assertEqual(result["deleted"], 1)
         self.assertEqual(result["skipped"], 1)
         self.assertTrue(models.User.objects.filter(pk=rows[0].owner_id).exists())

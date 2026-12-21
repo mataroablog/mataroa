@@ -325,6 +325,7 @@ def index(request, kind):
             "kind": kind,
             "title": TITLES[kind],
             "prepare_url": f"moderation_{kind}_prepare",
+            "batch_size": deletion.PROCESS_BATCH_SIZE,
             "inspect_url": f"moderation_{kind}_inspect",
             "rows": rows,
             "values": values,

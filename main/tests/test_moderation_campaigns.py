@@ -1,8 +1,10 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.db import DatabaseError
+from django.db import DatabaseError, IntegrityError, connection
+from django.db.models import QuerySet
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -192,27 +194,48 @@ class CampaignSelectionTest(TestCase):
             models.User.objects.filter(pk__in=[u.pk for u in self.owners]).count(), 3
         )
 
-    def test_confirmed_selection_does_not_include_later_group_members_and_resumes(self):
+    def extend_campaign(self, count):
+        for i in range(count):
+            owner = models.User.objects.create(username=f"additional-{i}")
+            self.owners.append(owner)
+            posts(owner, [GALLERY] * 3)
+        scan()
+
+    def test_process_100_at_a_time_and_resume_only_frozen_members(self):
+        self.extend_campaign(99)
         selection, action = self.prepare()
         later = models.User.objects.create(username="later")
         posts(later, [GALLERY] * 3)
         scan()
         self.confirm(action)
-        # Confirmation itself cannot delete; a request processes one frozen item.
-        self.assertEqual(models.Post.objects.count(), 12)
-        result = self.client.post(action, {"action": "process"})
-        self.assertEqual(result.json()["deleted"], 1)
+        self.assertEqual(models.Post.objects.count(), 309)
+        with CaptureQueriesContext(connection) as queries:
+            result = self.client.post(
+                action, {"action": "process", "limit": 1000}
+            ).json()
+        # No per-owner lookups, deletes or progress writes.
+        self.assertLess(len(queries), 100)
+        self.assertEqual(result["deleted"], 100)
+        self.assertEqual(result["remaining"], 2)
+        self.assertFalse(result["finished"])
         page = self.client.get(
             reverse("moderation_campaign_selection", args=[selection.pk])
         )
         self.assertContains(page, "Resume deletion")
+        self.assertContains(page, "Pause after this batch")
         self.assertEqual(page.context["progress"]["remaining"], 2)
-        for _ in range(3):
-            result = self.client.post(action, {"action": "process"})
-        self.assertTrue(result.json()["finished"])
-        self.assertEqual(result.json()["deleted"], 3)
+        models.User.objects.filter(pk=self.owners[-1].pk).update(is_approved=True)
+        result = self.client.post(action, {"action": "process"}).json()
+        self.assertTrue(result["finished"])
+        self.assertEqual(result["deleted"], 101)
+        self.assertEqual(result["skipped"], 1)
+        self.assertEqual(result["remaining"], 0)
+        self.assertEqual(selection.items.filter(status="deleted").count(), 101)
         self.assertTrue(models.User.objects.filter(pk=later.pk).exists())
-        self.assertEqual(selection.items.filter(status="deleted").count(), 3)
+        self.assertTrue(models.User.objects.filter(pk=self.owners[-1].pk).exists())
+        self.assertEqual(models.Post.objects.count(), 6)
+        retry = self.client.post(action, {"action": "process"}).json()
+        self.assertEqual(retry, {**result, "last": None})
 
     def test_weak_and_protected_matches_excluded_from_selection(self):
         weak = models.User.objects.create(username="mixed")
@@ -237,57 +260,104 @@ class CampaignSelectionTest(TestCase):
         self.assertEqual(response.context["protected"], 5)
 
     def test_new_protection_is_rechecked_immediately_before_deletion(self):
-        for field in (
+        fields = (
             "is_premium",
             "is_grandfathered",
             "is_approved",
             "is_staff",
             "is_superuser",
-        ):
-            with self.subTest(field=field):
-                selection, action = self.prepare()
-                models.User.objects.filter(pk=self.owners[0].pk).update(**{field: True})
-                self.confirm(action)
-                result = self.client.post(action, {"action": "process"})
-                self.assertEqual(result.json()["skipped"], 1)
-                self.assertIn("Protected", result.json()["last"]["result"])
-                self.assertTrue(
-                    models.User.objects.filter(pk=self.owners[0].pk).exists()
+        )
+        self.extend_campaign(3)
+        selection, action = self.prepare()
+        self.confirm(action)
+        for owner, field in zip(self.owners[:-1], fields, strict=True):
+            models.User.objects.filter(pk=owner.pk).update(**{field: True})
+        result = self.client.post(action, {"action": "process"}).json()
+        self.assertEqual((result["skipped"], result["deleted"]), (5, 1))
+        self.assertEqual(
+            selection.items.filter(
+                status="skipped", result__contains="Protected"
+            ).count(),
+            5,
+        )
+        self.assertEqual(
+            set(
+                models.User.objects.exclude(pk=self.admin.pk).values_list(
+                    "pk", flat=True
                 )
-                models.User.objects.filter(pk=self.owners[0].pk).update(
-                    **{field: False}
-                )
+            ),
+            {u.pk for u in self.owners[:-1]},
+        )
 
-    def test_content_dismissal_or_membership_changes_are_skipped(self):
-        for change in ("content", "dismiss", "weak", "key"):
-            with self.subTest(change=change):
-                scan()
-                models.PromotionalSpamFinding.objects.filter(
-                    owner=self.owners[0]
-                ).update(dismissed_at=None)
-                selection, action = self.prepare()
-                self.confirm(action)
-                if change == "content":
-                    post = models.Post.objects.filter(owner=self.owners[0]).first()
-                    post.body += " New content"
-                    post.save()
-                elif change == "dismiss":
-                    models.PromotionalSpamFinding.objects.filter(
-                        owner=self.owners[0]
-                    ).update(dismissed_at=timezone.now())
-                elif change == "weak":
-                    models.PromotionalSpamFinding.objects.filter(
-                        owner=self.owners[0]
-                    ).update(campaign_strong=False)
-                else:
-                    models.PromotionalSpamFinding.objects.filter(
-                        owner=self.owners[0]
-                    ).update(campaign_key="different")
-                result = self.client.post(action, {"action": "process"})
-                self.assertEqual(result.json()["skipped"], 1)
-                self.assertTrue(
-                    models.User.objects.filter(pk=self.owners[0].pk).exists()
+    def test_changed_missing_and_unchanged_accounts_in_one_batch(self):
+        self.extend_campaign(5)
+        selection, action = self.prepare()
+        self.confirm(action)
+        edited, dismissed, weak, moved, commented, uploaded, missing, eligible = (
+            self.owners
+        )
+        post = models.Post.objects.filter(owner=edited).first()
+        post.body += " New content"
+        post.save()
+        models.PromotionalSpamFinding.objects.filter(owner=dismissed).update(
+            dismissed_at=timezone.now()
+        )
+        models.PromotionalSpamFinding.objects.filter(owner=weak).update(
+            campaign_strong=False
+        )
+        models.PromotionalSpamFinding.objects.filter(owner=moved).update(
+            campaign_key="different"
+        )
+        models.Comment.objects.create(
+            post=models.Post.objects.filter(owner=commented).first(), body="New comment"
+        )
+        models.Image.objects.create(
+            owner=uploaded, name="photo", slug="photo", data=b"x"
+        )
+        missing_id = missing.pk
+        missing.delete()
+        result = self.client.post(action, {"action": "process"}).json()
+        self.assertEqual((result["deleted"], result["skipped"]), (1, 7))
+        self.assertEqual(
+            selection.items.get(owner_id_snapshot=missing_id).result, "Already deleted"
+        )
+        self.assertEqual(
+            selection.items.get(status="deleted").owner_id_snapshot, eligible.pk
+        )
+        self.assertEqual(
+            set(
+                models.User.objects.exclude(pk=self.admin.pk).values_list(
+                    "pk", flat=True
                 )
+            ),
+            {u.pk for u in self.owners[:6]},
+        )
+
+    def test_mismatched_snapshot_rejects_entire_batch(self):
+        selection, action = self.prepare()
+        self.confirm(action)
+        item = selection.items.first()
+        item.snapshot["owner"] = self.admin.pk
+        item.save()
+        self.assertEqual(
+            self.client.post(action, {"action": "process"}).status_code, 409
+        )
+        self.assertEqual(selection.items.filter(status="pending").count(), 3)
+        self.assertEqual(models.Post.objects.count(), 9)
+
+    def test_cancel_between_batches(self):
+        selection, action = self.prepare()
+        self.confirm(action)
+        with patch.object(moderation_deletion, "PROCESS_BATCH_SIZE", 2):
+            self.client.post(action, {"action": "process"})
+        result = self.client.post(action, {"action": "cancel"}).json()
+        self.assertTrue(result["cancelled"])
+        self.assertEqual(result["remaining"], 1)
+        self.assertEqual(
+            self.client.post(action, {"action": "process"}).status_code, 409
+        )
+        self.assertEqual(selection.items.filter(status="pending").count(), 1)
+        self.assertEqual(models.Post.objects.count(), 3)
 
     def test_cancel_and_expiration_prevent_further_deletion(self):
         selection, action = self.prepare()
@@ -327,17 +397,72 @@ class CampaignSelectionTest(TestCase):
             )
         self.assertEqual(models.Post.objects.count(), 9)
 
+    def test_bulk_failure_rolls_back_before_individual_retry(self):
+        selection, action = self.prepare()
+        self.confirm(action)
+        blocked_id = self.owners[1].pk
+        original_bulk = QuerySet.delete
+        original_single = models.User.delete
+
+        def fail_bulk(qs):
+            original_bulk(qs)
+            raise DatabaseError("failure after cascade")
+
+        def fail_one(owner):
+            blocked = owner.pk == blocked_id
+            original_single(owner)
+            if blocked:
+                raise IntegrityError("blocked")
+
+        with (
+            patch.object(QuerySet, "delete", fail_bulk),
+            patch.object(models.User, "delete", fail_one),
+            self.assertLogs("main.moderation_deletion", level="WARNING"),
+        ):
+            result = self.client.post(action, {"action": "process"}).json()
+        self.assertEqual((result["deleted"], result["skipped"]), (2, 1))
+        self.assertEqual(
+            selection.items.get(status="skipped").owner_id_snapshot, blocked_id
+        )
+        self.assertEqual(models.Post.objects.filter(owner_id=blocked_id).count(), 3)
+        self.assertEqual(models.Post.objects.count(), 3)
+
+    def test_fallback_database_failure_leaves_whole_batch_pending(self):
+        selection, action = self.prepare()
+        self.confirm(action)
+        original = models.User.delete
+
+        def fail_second(owner):
+            if owner.pk == self.owners[1].pk:
+                raise DatabaseError("database unavailable")
+            return original(owner)
+
+        with (
+            patch.object(QuerySet, "delete", side_effect=DatabaseError("batch failed")),
+            patch.object(models.User, "delete", fail_second),
+            self.assertLogs("main.moderation_deletion", level="WARNING"),
+            self.assertRaises(DatabaseError),
+        ):
+            self.client.post(action, {"action": "process"})
+        selection.refresh_from_db()
+        self.assertEqual((selection.deleted, selection.skipped), (0, 0))
+        self.assertEqual(selection.items.filter(status="pending").count(), 3)
+        self.assertEqual(models.Post.objects.count(), 9)
+        self.assertEqual(
+            self.client.post(action, {"action": "process"}).json()["deleted"], 3
+        )
+
     def test_failure_rolls_back_deletion_and_progress(self):
         selection, action = self.prepare()
         self.confirm(action)
-        original = moderation_deletion.delete_snapshot
+        original = QuerySet.bulk_update
 
-        def fail(*args, **kwargs):
-            original(*args, **kwargs)
-            raise DatabaseError("failure after deletion")
+        def fail(qs, *args, **kwargs):
+            original(qs, *args, **kwargs)
+            raise DatabaseError("failure after progress write")
 
         with (
-            patch.object(moderation_deletion, "delete_snapshot", side_effect=fail),
+            patch.object(QuerySet, "bulk_update", fail),
             self.assertRaises(DatabaseError),
         ):
             self.client.post(action, {"action": "process"})
