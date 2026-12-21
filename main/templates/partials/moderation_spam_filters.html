@@ -1,0 +1,22 @@
+<select name="category" aria-label="Category">
+    <option value="all"{% if values.category == 'all' %} selected{% endif %}>All categories</option>
+    {% for key, label in categories %}<option value="{{ key }}"{% if values.category == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+<input type="search" name="keyword" maxlength="100" value="{{ values.keyword }}" aria-label="Evidence keyword" placeholder="Evidence keyword">
+<input type="number" name="min_score" min="0" max="100" value="{{ values.min_score }}" aria-label="Minimum score" placeholder="Min score">
+{% if values.queue == 'all' %}
+<select name="status" aria-label="Review status">
+    <option value="pending"{% if values.status == 'pending' %} selected{% endif %}>Not dismissed</option>
+    <option value="dismissed"{% if values.status == 'dismissed' %} selected{% endif %}>Dismissed</option>
+    <option value="all"{% if values.status == 'all' %} selected{% endif %}>All statuses</option>
+</select>
+<select name="recommendation" aria-label="Recommendation">
+    <option value="all">All recommendations</option>
+    {% for key, label in recommendations %}<option value="{{ key }}"{% if values.recommendation == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+{% endif %}
+{% if values.group %}
+<input type="hidden" name="kind" value="{{ values.kind }}">
+<input type="hidden" name="group" value="{{ values.group }}">
+<span>{% if values.kind == 'domain' %}{{ values.group }}{% else %}Shared wording {{ values.group|slice:':8' }}{% endif %} · <a href="{{ clear_group }}">Clear group</a></span>
+{% endif %}

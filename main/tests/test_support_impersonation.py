@@ -105,7 +105,10 @@ class SupportClassificationTest(TestCase):
         )
         self.assertContains(response, "Support impersonation")
         self.assertContains(response, self.owner.username)
-        self.assertContains(response, "+18444702814 appears 8 times")
+        detail = self.client.get(
+            reverse("moderation_spam_inspect", args=[self.owner.pk])
+        )
+        self.assertContains(detail, "+18444702814 appears 8 times")
         response = self.client.post(
             reverse("moderation_bulk_preview"),
             {"scope": "matching", "category": "support_impersonation"},

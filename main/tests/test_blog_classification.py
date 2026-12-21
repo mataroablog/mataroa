@@ -192,7 +192,7 @@ class BulkDeletionTest(TestCase):
         self.assertEqual(self.owner.moderation_protection, "")
         response = self.client.get(reverse("moderation_spam"))
         self.assertEqual(response.context["eligible"], 1)
-        self.assertContains(response, 'name="selected"')
+        self.assertContains(response, 'class="review-select"')
         self.assertNotContains(response, "Protected: Grandfathered")
         response = self.preview(scope="matching")
         self.assertEqual(response.status_code, 200)
@@ -280,7 +280,8 @@ class BulkDeletionTest(TestCase):
             self.preview(scope="matching", category="pornography").status_code, 400
         )
         self.assertContains(
-            self.client.get(reverse("moderation_spam")), "await reclassification"
+            self.client.get(reverse("moderation_spam")),
+            "older findings excluded pending rescan",
         )
 
     def test_content_and_review_changes_block_execution(self):

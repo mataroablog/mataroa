@@ -361,6 +361,7 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
                     f"{phone['number']} appears {phone['count']} times in the sampled "
                     f"body of “{example['title']}” ({example['kind']})."
                 )
+    reason_points = [None] * len(reasons)
     score = 0
     for condition, points, reason in [
         (
@@ -399,6 +400,7 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
     ]:
         if condition:
             score += points
+            reason_points.append(points)
             reasons.append(reason)
     qualifies = explicit or (
         n
@@ -453,6 +455,7 @@ def analyze(owner, posts, pages, stats, busiest, gallery, filenames):
         "category_reasons": category_reasons,
         "campaign": moderation_campaigns.assign(campaign_items),
         "reasons": reasons,
+        "reason_points": reason_points if score else [],
         "sampled": n,
         "linked": linked,
         "thin": thin,

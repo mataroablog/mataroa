@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.management import call_command
 from django.db import connection
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -312,6 +313,8 @@ class QueueTest(TestCase):
         scan()
         self.finding = models.PromotionalSpamFinding.objects.get(owner=self.owner)
         self.url = reverse("moderation_spam")
+        self.prepare = reverse("moderation_spam_prepare")
+        self.inspect = reverse("moderation_spam_inspect", args=[self.owner.pk])
         self.dismiss_url = reverse("moderation_spam_dismiss", args=[self.owner.pk])
         self.client.force_login(self.admin)
 
@@ -322,20 +325,28 @@ class QueueTest(TestCase):
             spam, "scan_batch", side_effect=AssertionError("must not scan")
         ):
             response = self.client.get(self.url)
-        self.assertContains(response, "Page 1 of 1", count=2)
-        self.assertContains(response, "4 of 4 sampled items")
+            detail = self.client.get(self.inspect)
+        self.assertEqual(response.context["values"]["queue"], "review")
+        self.assertEqual(response.context["values"]["size"], 500)
+        self.assertContains(response, 'class="review-select"')
+        self.assertNotContains(response, 'data-comments="0" checked')
+        self.assertNotContains(response, "4 of 4 sampled items")
+        self.assertContains(detail, "+30 4 of 4 sampled items")
+        self.assertContains(detail, "offers.example")
+        self.assertContains(detail, "&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertContains(detail, 'data-queue="spam"')
         self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
         self.assertNotContains(response, "<script>alert(1)</script>")
-        self.assertContains(response, "data-delete-url=")
+        self.assertContains(response, self.prepare)
         self.assertIn("no-store", response["Cache-Control"])
         filtered = self.client.get(
             self.url, {"kind": "domain", "group": "offers.example"}
         )
-        self.assertEqual(filtered.context["page_obj"].paginator.count, 1)
+        self.assertEqual(filtered.context["total"], 1)
         missing = self.client.get(
             self.url, {"kind": "domain", "group": "other.example"}
         )
-        self.assertEqual(missing.context["page_obj"].paginator.count, 0)
+        self.assertEqual(missing.context["total"], 0)
 
     def test_dismiss_restore_and_stale_review(self):
         data = {"revision": self.finding.source_signature}
@@ -343,26 +354,23 @@ class QueueTest(TestCase):
             self.client.post(self.dismiss_url, {"revision": "old"}).status_code, 409
         )
         self.assertEqual(self.client.post(self.dismiss_url, data).status_code, 302)
+        self.assertEqual(self.client.get(self.url).context["total"], 0)
         self.assertEqual(
-            self.client.get(self.url).context["page_obj"].paginator.count, 0
-        )
-        self.assertEqual(
-            self.client.get(self.url, {"status": "dismissed"})
-            .context["page_obj"]
-            .paginator.count,
+            self.client.get(self.url, {"status": "dismissed"}).context["total"],
             1,
         )
         self.client.post(self.dismiss_url, {**data, "action": "restore"})
-        self.assertEqual(
-            self.client.get(self.url).context["page_obj"].paginator.count, 1
-        )
+        self.assertEqual(self.client.get(self.url).context["total"], 1)
 
     def test_authorization_csrf_and_post_only(self):
         self.assertEqual(self.client.get(self.dismiss_url).status_code, 405)
+        self.assertEqual(self.client.get(self.prepare).status_code, 405)
+        self.assertEqual(self.client.post(self.inspect).status_code, 405)
         self.assertEqual(self.client.post(self.url).status_code, 405)
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.admin)
         client.get(self.url)
+        self.assertEqual(client.post(self.prepare).status_code, 403)
         self.assertEqual(
             client.post(
                 self.dismiss_url, {"revision": self.finding.source_signature}
@@ -382,32 +390,139 @@ class QueueTest(TestCase):
             if user:
                 self.client.force_login(user)
             self.assertEqual(self.client.get(self.url).status_code, 404)
+            self.assertEqual(self.client.get(self.inspect).status_code, 404)
+            self.assertEqual(self.client.post(self.prepare).status_code, 404)
             self.assertEqual(self.client.post(self.dismiss_url).status_code, 404)
 
-    def test_related_groups_and_pagination_preserve_filter(self):
-        for i in range(26):
-            owner = models.User.objects.create(username=f"related-{i}")
-            finding = models.PromotionalSpamFinding.objects.create(
-                owner=owner,
-                score=60,
-                rule_version=spam.VERSION,
-                scanned_at=timezone.now(),
-                evidence=self.finding.evidence,
-                source_signature="test",
-            )
-            models.PromotionalSpamGroup.objects.create(
-                finding=finding, kind="domain", key="offers.example"
-            )
-            models.PromotionalSpamGroup.objects.create(
-                finding=finding, kind="category", key="promotional"
-            )
-        response = self.client.get(
-            self.url, {"kind": "domain", "group": "offers.example", "page": 2}
+    def test_thousand_rows_and_related_groups_preserve_filters(self):
+        owners = models.User.objects.bulk_create(
+            [models.User(username=f"related-{i}") for i in range(1001)]
         )
-        self.assertContains(response, "Page 2 of 2", count=2)
-        self.assertEqual(len(response.context["page_obj"]), 2)
-        self.assertContains(response, "kind=domain&amp;group=offers.example&amp;page=1")
-        self.assertEqual(response.context["groups"][0]["blogs"], 27)
+        findings = models.PromotionalSpamFinding.objects.bulk_create(
+            [
+                models.PromotionalSpamFinding(
+                    owner=owner,
+                    score=60,
+                    rule_version=spam.VERSION,
+                    scanned_at=timezone.now(),
+                    evidence=self.finding.evidence,
+                    source_signature="test",
+                )
+                for owner in owners
+            ]
+        )
+        models.PromotionalSpamGroup.objects.bulk_create(
+            [
+                models.PromotionalSpamGroup(finding=finding, kind=kind, key=key)
+                for finding in findings
+                for kind, key in (
+                    ("domain", "offers.example"),
+                    ("category", "promotional"),
+                )
+            ]
+        )
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                self.url, {"kind": "domain", "group": "offers.example", "size": 1000}
+            )
+        self.assertLess(len(queries), 16)
+        self.assertEqual(len(response.context["rows"]), 1000)
+        self.assertEqual(response.context["groups"][0]["blogs"], 1002)
+        following = self.client.get(self.url + response.context["following"])
+        self.assertEqual(len(following.context["rows"]), 2)
+        self.assertIn("kind=domain&group=offers.example", following.context["previous"])
+        self.assertEqual(following.context["total"], 1002)
+        self.assertEqual(
+            len({r.pk for r in response.context["rows"] + following.context["rows"]}),
+            1002,
+        )
+
+    def test_filters_and_old_evidence(self):
+        self.finding.evidence.pop("reason_points")
+        self.finding.save()
+        detail = self.client.get(self.inspect)
+        self.assertContains(detail, "4 of 4 sampled items")
+        filters = {
+            "queue": "review",
+            "keyword": "brief",
+            "q": "Promoter",
+            "domain": "offers",
+            "min_score": self.finding.score,
+            "sort": "posts",
+        }
+        result = self.client.get(self.url, filters)
+        self.assertEqual(result.context["total"], 1)
+        self.assertContains(result, 'title="Promotional spam')
+        self.assertEqual(result.context["rows"][0].rank, 4)
+        for key, value in (
+            ("keyword", "unseen"),
+            ("domain", "unseen"),
+            ("q", "unseen"),
+            ("min_score", self.finding.score + 1),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(
+                    self.client.get(self.url, {**filters, key: value}).context["total"],
+                    0,
+                )
+
+    def test_manual_selection_tickets_and_rechecks(self):
+        page = self.client.get(self.url)
+        data = {"ticket": page.context["ticket"], "ids": self.owner.pk}
+        self.assertEqual(
+            self.client.post(reverse("moderation_leaks_prepare"), data).status_code, 400
+        )
+        self.assertEqual(
+            self.client.post(self.prepare, {**data, "ids": self.admin.pk}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(self.prepare, data).json()["totals"]["posts"], 4
+        )
+        self.assertIsNone(models.ModerationDeletionSelection.objects.get().confirmed_at)
+        self.assertTrue(models.User.objects.filter(pk=self.owner.pk).exists())
+        dismissed = self.client.post(
+            self.dismiss_url,
+            {"queue": "spam", "revision": self.finding.source_signature},
+        )
+        self.assertTrue(dismissed.json()["dismissed"])
+        self.assertEqual(self.client.post(self.prepare, data).status_code, 409)
+        page = self.client.get(self.url, {"queue": "dismissed"})
+        self.assertEqual(page.context["total"], 1)
+        self.assertEqual(page.context["eligible"], 0)
+        self.assertContains(self.client.get(self.inspect), "Restore")
+
+    def test_only_corroborated_campaigns_start_checked(self):
+        from main.tests.test_moderation_campaigns import GAMBLING, posts
+
+        owners = [models.User.objects.create(username=f"offer-{i}") for i in range(5)]
+        for i, owner in enumerate(owners):
+            domain = "same.example" if i < 3 else "different.example"
+            posts(
+                owner,
+                [GAMBLING.replace("casino.example", domain) + " Read the full article."]
+                * 4,
+            )
+        scan()
+        self.finding.score = 100
+        self.finding.save()
+        page = self.client.get(self.url)
+        self.assertEqual(page.context["values"]["queue"], "strong")
+        self.assertContains(page, 'data-comments="0" checked', count=3)
+        review = self.client.get(self.url, {"queue": "review"})
+        self.assertEqual(review.context["total"], 3)
+        self.assertContains(review, "<td>100</td>")
+        self.assertNotContains(review, 'data-comments="0" checked')
+        filtered = self.client.get(self.url, {"queue": "strong", "q": "offer-1"})
+        self.assertContains(filtered, 'data-comments="0" checked', count=1)
+        data = {"ticket": filtered.context["ticket"], "ids": owners[1].pk}
+        models.PromotionalSpamFinding.objects.filter(owner=owners[0]).update(
+            dismissed_at=timezone.now()
+        )
+        self.assertEqual(self.client.post(self.prepare, data).status_code, 409)
+        self.assertEqual(
+            self.client.get(self.url, {"queue": "strong"}).context["total"], 0
+        )
 
 
 class RuleVersionTest(TestCase):
