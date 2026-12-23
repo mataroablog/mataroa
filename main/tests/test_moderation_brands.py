@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import TestCase
@@ -132,6 +133,7 @@ class BrandReviewTest(TestCase):
         self.assertEqual(self.client.get(self.url).context["counts"]["priority"], 2)
         for group, value in [("phone", "+18885550123"), ("domain", "vendor.example")]:
             response = self.client.get(self.url, {"group": group})
+            self.assertNotContains(response, 'id="review-bar"')
             self.assertIn(
                 {"value": value, "blogs": 2, "posts": 3},
                 list(response.context["page_obj"]),
@@ -174,6 +176,9 @@ class BrandReviewTest(TestCase):
         self.post(self.owner, title="Unrelated", body="News", slug="news")
         scan()
         self.assertEqual(self.select()["selected"], [])
+        dismissed = self.client.get(self.url, {"queue": "dismissed"})
+        self.assertContains(dismissed, "Restore selected")
+        self.assertNotContains(dismissed, 'id="review-bar"')
         self.assertIsNone(second.matches.get().dismissed_at)
         self.assertIsNone(second.matches.get().finding.dismissed_at)
         self.assertEqual(
@@ -232,6 +237,60 @@ class BrandReviewTest(TestCase):
         self.assertEqual(
             list(models.User.objects.filter(is_delisted=True)), [self.other]
         )
+
+    def test_select_all_previews_entire_blogs_and_excludes_protected_owners(self):
+        self.post(self.owner)
+        unrelated = self.post(self.owner, "Diary", "News", slug="news")
+        models.Comment.objects.create(post=unrelated, body="Hello")
+        self.post(self.other)
+        protected = models.User.objects.create(username="protected", is_approved=True)
+        self.post(protected)
+        scan()
+        page = self.client.get(self.url, {"queue": "priority", "group": "blog"})
+        self.assertContains(page, 'id="review-all"')
+        self.assertContains(page, "Select all on page")
+        self.assertContains(page, 'class="review-select"', count=2)
+        self.assertContains(page, 'aria-label="Dismiss protected"')
+        self.assertContains(page, 'data-posts="2"')
+        self.assertContains(page, 'data-comments="1"')
+        self.assertContains(
+            page, f'data-next="{self.url}?queue=priority&amp;group=blog"'
+        )
+        matches = self.brand.matches.exclude(finding__owner=protected)
+        ids = ",".join(str(row.pk) for row in matches)
+        data = {"ticket": page.context["ticket"], "action": "delete", "ids": ids}
+        preview = self.client.post(self.action, data).json()
+        self.assertEqual(preview["totals"]["blogs"], 2)
+        self.assertEqual(preview["totals"]["posts"], 3)
+        self.assertEqual(preview["totals"]["comments"], 1)
+        url = preview["action"]
+        self.assertEqual(self.client.post(url, {"action": "process"}).status_code, 400)
+        self.assertEqual(self.brand.matches.count(), 3)
+        self.client.post(url, {"action": "confirm", "acknowledge": "yes"})
+        self.assertEqual(
+            self.client.post(url, {"action": "process"}).json()["deleted"], 2
+        )
+        self.assertEqual(self.brand.matches.get().finding.owner, protected)
+        self.assertNotContains(self.client.get(self.url), 'id="review-bar"')
+
+    @patch("main.views.moderation_brands.PAGE_SIZE", 1)
+    def test_inline_delete_rejects_off_page_and_newly_protected_blogs(self):
+        self.post(self.owner)
+        self.post(self.other)
+        scan()
+        page = self.select(page=1)
+        first = page["selected"][0]
+        second = self.select(page=2)["selected"][0]
+        data = {"ticket": page["ticket"], "action": "delete"}
+        for ids in ["", f"{first},{second}"]:
+            response = self.client.post(self.action, {**data, "ids": ids})
+            self.assertEqual(response.status_code, 400)
+        owner = self.brand.matches.get(pk=first).finding.owner
+        owner.is_approved = True
+        owner.save()
+        response = self.client.post(self.action, {**data, "ids": str(first)})
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(models.ModerationDeletionSelection.objects.exists())
 
     def test_delete_preview_confirmation_and_dismissal_recheck(self):
         self.post(self.owner)

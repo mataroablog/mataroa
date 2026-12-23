@@ -10,6 +10,7 @@
         <h1>{{ brand.name }}</h1>
         <a href="{% url 'moderation_brand_edit' brand.pk %}">Edit brand</a>
     </div>
+    <p id="review-result" role="status" hidden></p>
     <p>Watching {{ brand.terms|join:", " }}{% if brand.official_domains %} · Official domains excluded from link groups: {{ brand.official_domains }}{% endif %}</p>
     <div class="filterbar">
         {% for key, count in counts.items %}
@@ -36,16 +37,29 @@
         · {{ page_obj.paginator.count|intcomma }} result{{ page_obj.paginator.count|pluralize }}
     </div>
     {% if group == "blog" %}
-    <form method="post" action="{% url 'moderation_brand_action' brand.pk %}">
+    <form method="post" action="{{ prepare_url }}">
         {% csrf_token %}
         <input type="hidden" name="ticket" value="{{ ticket }}">
         <section class="moderation-content">
             <table class="brand-table">
-                <thead><tr><th>Select</th><th>Blog</th><th>Matching posts</th><th>Evidence</th><th>Destinations</th></tr></thead>
+                <thead>
+                    <tr>
+                        <th>{% if eligible %}<input type="checkbox" id="review-all" aria-label="Select eligible blogs on this page">{% else %}Select{% endif %}</th>
+                        <th>Blog</th><th>Matching posts</th><th>Evidence</th><th>Destinations</th>
+                    </tr>
+                </thead>
                 <tbody>
                     {% for row in page_obj %}
                     <tr>
-                        <td><input type="checkbox" name="selected" value="{{ row.pk }}" aria-label="Select {{ row.owner.username }}"></td>
+                        <td>
+                            {% if row.dismissed_at %}
+                                <input type="checkbox" name="selected" value="{{ row.pk }}" aria-label="Restore {{ row.owner.username }}">
+                            {% elif row.owner.moderation_protection %}
+                                <button type="submit" form="brand-dismiss" name="selected" value="{{ row.pk }}" aria-label="Dismiss {{ row.owner.username }}">Dismiss</button>
+                            {% else %}
+                                <input type="checkbox" class="review-select" name="selected" value="{{ row.pk }}" aria-label="Select {{ row.owner.username }}" data-posts="{{ row.finding.evidence.posts }}" data-pages="{{ row.finding.evidence.pages }}" data-images="{{ row.finding.evidence.images }}" data-comments="{{ row.comments }}">
+                            {% endif %}
+                        </td>
                         <td>
                             <a href="{% url 'moderation_post_inspect' row.owner.pk %}" target="_blank" rel="noopener">{{ row.owner.username }}</a>
                             <a href="{{ row.owner.blog_absolute_url }}" target="_blank" rel="noopener noreferrer" aria-label="Visit {{ row.owner.username }}">↗</a>
@@ -83,15 +97,22 @@
         <div class="review-tools">
             {% if queue == "dismissed" %}
                 <button name="action" value="restore">Restore selected</button>
-            {% else %}
+            {% elif eligible %}
                 <button name="action" value="dismiss">Dismiss for this brand</button>
                 <button name="action" value="delist" onclick="return confirm('Delist the selected blogs from search engines and show a public delisting notice?')">Delist selected</button>
-                <button name="action" value="delete">Review selected for deletion</button>
-                Protected blogs can only be dismissed. Actions apply to checked blogs on this page.
+                <noscript><button name="action" value="delete">Review selected for deletion</button></noscript>
+                Deletion removes entire blogs, including posts that do not mention the brand.
             {% endif %}
         </div>
         {% endif %}
     </form>
+    {% if queue != "dismissed" and eligible < page_obj|length %}
+        <form method="post" id="brand-dismiss" action="{{ prepare_url }}">
+            {% csrf_token %}
+            <input type="hidden" name="ticket" value="{{ ticket }}">
+            <input type="hidden" name="action" value="dismiss">
+        </form>
+    {% endif %}
     {% else %}
     <table>
         <thead><tr><th>{{ group|capfirst }}</th><th>Blogs</th><th>Matching posts</th></tr></thead>
@@ -107,5 +128,16 @@
     </table>
     {% endif %}
     {% include 'partials/moderation_spam_pagination.html' %}
+    {% if group == "blog" and queue != "dismissed" %}
+        <a href="{% url 'moderation_campaigns' %}">Saved selections</a>
+        {% include 'partials/moderation_review_bar.html' %}
+    {% endif %}
 </main>
 {% endblock content %}
+
+{% block scripts %}
+{% if group == "blog" and queue != "dismissed" %}
+    {% include 'partials/moderation_review_script.html' %}
+    {% include 'partials/moderation_campaign_script.html' %}
+{% endif %}
+{% endblock scripts %}

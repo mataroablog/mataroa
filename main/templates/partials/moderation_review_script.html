@@ -37,7 +37,7 @@
             [count + ' of ' + size + ' eligible selected', totals(checked.map(box => box.dataset))].filter(Boolean).join(' · ');
     }
 
-    document.querySelector('.review-table').addEventListener('click', async event => {
+    document.querySelector('.review-table, .brand-table').addEventListener('click', async event => {
         const target = event.target;
         if (target.matches('.review-select')) {
             const list = boxes();
@@ -107,7 +107,7 @@
         update();
         error.textContent = '';
         try {
-            const response = await fetch(bar.action, {method: 'POST', body});
+            const response = await fetch(bar.getAttribute('action'), {method: 'POST', body});
             if (!response.ok || response.redirected) throw new Error('Review expired or blogs changed. Reload the page.');
             const data = await response.json();
             if (ids !== selected().map(box => box.value).join(',')) {

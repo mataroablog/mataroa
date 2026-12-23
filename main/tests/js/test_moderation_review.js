@@ -11,6 +11,7 @@ class Element {
     addEventListener(name, fn) { this.handlers[name] = fn; }
     dispatchEvent(event) { return this.handlers[event.type](event); }
     querySelector(selector) { return this.nodes[selector] ??= new Element(); }
+    getAttribute(name) { return this[name]; }
     focus() {}
     showModal() { this.visible = true; }
     close() { this.visible = false; }
@@ -79,6 +80,24 @@ function setup({page = 'https://example.test/moderation/leaks/', storage = new M
         advance(seconds) { now += seconds * 1000; timer?.(); },
     };
 }
+
+test('select all and none update the page selection and totals without submitting', () => {
+    const {get, bar, boxes, actions} = setup();
+    const all = get('review-all');
+    bar.querySelector('[value=none]').dispatchEvent(new Event('click'));
+    assert.equal(all.checked, false);
+    assert.equal(bar.querySelector('[type=submit]').disabled, true);
+    assert.ok(boxes.every(box => !box.checked));
+    bar.querySelector('[value=all]').dispatchEvent(new Event('click'));
+    assert.equal(all.checked, true);
+    assert.ok(boxes.every(box => box.checked));
+    assert.equal(get('review-count').textContent, '3 of 3 eligible selected · 30 posts');
+    assert.equal(bar.querySelector('[type=submit]').disabled, false);
+    all.checked = false;
+    all.dispatchEvent(new Event('change'));
+    assert.ok(boxes.every(box => !box.checked));
+    assert.deepEqual(actions, []);
+});
 
 test('reviewing a page excludes unchecked rows, allows cancellation and advances only after confirmation', async () => {
     const ui = setup();
