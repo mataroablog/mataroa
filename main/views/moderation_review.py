@@ -211,6 +211,15 @@ def batch(qs, values, params):
     return rows, previous, following
 
 
+def comment_counts(owner_ids):
+    return dict(
+        models.Comment.objects.filter(post__owner_id__in=owner_ids)
+        .order_by()
+        .values_list("post__owner_id")
+        .annotate(n=Count("pk"))
+    )
+
+
 @never_cache
 @require_GET
 def index(request, kind):
@@ -283,12 +292,7 @@ def index(request, kind):
         )
     qs = filtered(searched, kind, values)
     rows, previous, following = batch(qs, values, request.GET)
-    comments = dict(
-        models.Comment.objects.filter(post__owner_id__in=[f.owner_id for f in rows])
-        .order_by()
-        .values_list("post__owner_id")
-        .annotate(n=Count("pk"))
-    )
+    comments = comment_counts([f.owner_id for f in rows])
     reviewed = {}
     for row in rows:
         evidence = row.evidence
@@ -324,7 +328,7 @@ def index(request, kind):
         {
             "kind": kind,
             "title": TITLES[kind],
-            "prepare_url": f"moderation_{kind}_prepare",
+            "prepare_url": reverse(f"moderation_{kind}_prepare"),
             "batch_size": deletion.PROCESS_BATCH_SIZE,
             "inspect_url": f"moderation_{kind}_inspect",
             "rows": rows,

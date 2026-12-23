@@ -10,6 +10,7 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -19,6 +20,7 @@ from main import moderation_deletion as deletion
 from main import promotional_spam as scanner
 from main.views.moderation_campaigns import create_selection
 from main.views.moderation_inbox import _canonical_redirect
+from main.views.moderation_review import comment_counts
 
 SALT = "moderation-brand-page"
 PAGE_SIZE = 100
@@ -131,10 +133,17 @@ def detail(request, brand_id):
         )
     page = Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page"))
     reviewed = {}
+    eligible = 0
     if group == "blog":
+        comments = comment_counts(
+            [row.finding.owner_id for row in page if not row.dismissed_at]
+        )
         for row in page:
             owner = row.finding.owner
             row.owner = owner
+            row.comments = comments.get(owner.pk, 0)
+            if not owner.moderation_protection and not row.dismissed_at:
+                eligible += 1
             row.coverage = row.posts * 100 // row.published if row.published else 0
             row.phones = sorted(
                 row.evidence["phones"], key=row.evidence["phones"].get, reverse=True
@@ -156,6 +165,11 @@ def detail(request, brand_id):
             "value": value,
             "counts": {k: counts[f"{k}_count"] for k in QUEUES},
             "page_obj": page,
+            "eligible": eligible,
+            "prepare_url": reverse("moderation_brand_action", args=[brand.pk]),
+            "batch_size": deletion.PROCESS_BATCH_SIZE,
+            # Deleting a page shifts later matches into the current page.
+            "following": request.get_full_path(),
             "querystring": params.urlencode(),
             "ticket": signing.dumps(
                 [request.user.pk, brand.pk, queue, reviewed], salt=SALT, compress=True
@@ -170,11 +184,17 @@ def detail(request, brand_id):
 def action(request, brand_id):
     if response := _canonical_redirect(request):
         return response
+    command = request.POST.get("action")
+    inline = command == "delete" and "ids" in request.POST
     try:
         reviewer, brand, queue, page = signing.loads(
             request.POST.get("ticket", ""), salt=SALT, max_age=deletion.MAX_AGE
         )
-        ids = set(request.POST.getlist("selected"))
+        ids = (
+            set(request.POST["ids"].split(","))
+            if inline
+            else set(request.POST.getlist("selected"))
+        )
         if (
             reviewer != request.user.pk
             or brand != brand_id
@@ -184,7 +204,6 @@ def action(request, brand_id):
             raise ValueError
     except (signing.BadSignature, ValueError):
         return HttpResponse("Select blogs on a current review page.", status=400)
-    command = request.POST.get("action")
     if command not in (
         {"restore"} if queue == "dismissed" else {"dismiss", "delist", "delete"}
     ):
@@ -229,6 +248,9 @@ def action(request, brand_id):
                 f"Brand review — {rows[0].brand.name}",
                 models.PromotionalSpamFinding.objects.filter(owner_id__in=by_owner),
                 brand_matches=by_owner,
+                reviewed={pk: page[str(row.pk)] for pk, row in by_owner.items()}
+                if inline
+                else None,
             )
         stats = scanner.metadata(owners)
         if any(

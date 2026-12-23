@@ -1,7 +1,8 @@
 {% if eligible %}
-<form class="bulk-bar" id="review-bar" method="post" action="{% url prepare_url %}">
+<form class="bulk-bar" id="review-bar" method="post" action="{{ prepare_url }}">
     {% csrf_token %}
     <input type="hidden" name="ticket" value="{{ ticket }}">
+    {% if brand %}<input type="hidden" name="action" value="delete">{% endif %}
     <strong id="review-count" role="status"></strong>
     <button type="button" value="all">Select all on page</button>
     <button type="button" value="none">Select none</button>
