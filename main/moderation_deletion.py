@@ -120,6 +120,14 @@ def delete_snapshots(snapshots, campaign_key=""):
         .order_by("owner_id")
         .select_for_update()
     }
+    brand_ids = [row["brand_match"] for row in snapshots if "brand_match" in row]
+    current_matches = dict(
+        models.BrandMatch.objects.filter(
+            pk__in=brand_ids, dismissed_at=None, brand__enabled=True
+        )
+        .select_for_update(of=("self",))
+        .values_list("pk", "finding_id")
+    )
     outcomes = {}
     candidates = {}
     for pk, row in targets.items():
@@ -140,6 +148,10 @@ def delete_snapshots(snapshots, campaign_key=""):
         elif (
             not finding
             or review_signature(finding) != row["review"]
+            or (
+                "brand_match" in row
+                and current_matches.get(row["brand_match"]) != finding.pk
+            )
             or (
                 campaign_key
                 and (

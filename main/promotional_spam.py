@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from main import blog_classification as classification
 from main import (
+    brand_review,
     gallery_campaigns,
     gambling_review,
     leak_review,
@@ -606,6 +607,14 @@ def verify_gambling_archives(owners, analyses):
 def scan_batch(owners):
     stats = metadata(owners)
     changed = owners
+    brand_results = brand_review.scan(owners)
+    previous = defaultdict(dict)
+    for match in (
+        models.BrandMatch.objects.filter(finding__owner_id__in=[u.pk for u in owners])
+        .select_related("finding")
+        .only("brand_id", "evidence", "published", "finding__owner_id")
+    ):
+        previous[match.finding.owner_id][match.brand_id] = match
     galleries = gallery_campaigns.scan_archives(owners)
     posts = sample_batch(models.Post, changed, stats["post"], 8)
     pages = sample_batch(models.Page, changed, stats["page"], 4)
@@ -680,6 +689,9 @@ def scan_batch(owners):
             finding.source_signature = source_signature(owner, stats)
             finding.scanned_at = timezone.now()
             finding.save()
+            brand_review.save_matches(
+                finding, brand_results[owner.pk], previous[owner.pk]
+            )
             finding.groups.all().delete()
             groups = [("domain", d["domain"]) for d in evidence["domains"]]
             groups += [("domain", d) for d in evidence["profile_domains"]]

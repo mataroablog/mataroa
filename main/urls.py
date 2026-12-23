@@ -9,6 +9,7 @@ from main.views import (
     export,
     general,
     moderation,
+    moderation_brands,
     moderation_bulk,
     moderation_campaigns,
     moderation_gambling,
@@ -67,6 +68,23 @@ urlpatterns += [
 
 # moderation
 urlpatterns += [
+    path("moderation/brands/", moderation_brands.index, name="moderation_brands"),
+    path("moderation/brands/add/", moderation_brands.edit, name="moderation_brand_add"),
+    path(
+        "moderation/brands/<int:brand_id>/",
+        moderation_brands.detail,
+        name="moderation_brand",
+    ),
+    path(
+        "moderation/brands/<int:brand_id>/edit/",
+        moderation_brands.edit,
+        name="moderation_brand_edit",
+    ),
+    path(
+        "moderation/brands/<int:brand_id>/action/",
+        moderation_brands.action,
+        name="moderation_brand_action",
+    ),
     path("moderation/index/", moderation.index, name="moderation_index"),
     path(
         "moderation/leaks/",

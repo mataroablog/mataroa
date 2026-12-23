@@ -42,6 +42,15 @@ def normalize(text):
     )
 
 
+def phone_counts(text):
+    """Count formatted North American numbers in normalized text."""
+    return Counter(
+        "+1" + "".join(found.groups())
+        for found in PHONE.finditer(text)
+        if re.search(r"[\s().-]", found.group())  # Ignore bare numeric IDs.
+    )
+
+
 def match(title, text):
     title = normalize(title)
     brands = sorted(
@@ -55,11 +64,7 @@ def match(title, text):
     text = normalize(text)
     if not SUPPORT.search(text):
         return None
-    phones = Counter()
-    for found in PHONE.finditer(text):
-        if not re.search(r"[\s().-]", found.group()):
-            continue  # Bare numeric IDs are not evidence of a helpline.
-        phones["+1" + "".join(found.groups())] += 1
+    phones = phone_counts(text)
     repeated = [
         {"number": number, "count": count}
         for number, count in phones.most_common()

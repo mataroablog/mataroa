@@ -195,7 +195,9 @@ def prepare(request, key):
     )
 
 
-def create_selection(reviewer, title, candidates, campaign_key="", *, reviewed=None):
+def create_selection(
+    reviewer, title, candidates, campaign_key="", *, reviewed=None, brand_matches=None
+):
     """Freeze the candidates' owner IDs into a selection awaiting confirmation.
 
     Without a campaign_key, deletion still re-checks protection, content and the
@@ -247,6 +249,8 @@ def create_selection(reviewer, title, candidates, campaign_key="", *, reviewed=N
                         ),
                     )
                 )
+                if brand_matches is not None:
+                    rows[-1].snapshot["brand_match"] = brand_matches[owner.pk].pk
                 totals["blogs"] += 1
                 for field in ("posts", "pages", "images", "comments"):
                     totals[field] += counts[owner.pk][field]
@@ -259,7 +263,24 @@ def create_selection(reviewer, title, candidates, campaign_key="", *, reviewed=N
             )
         selection.totals = totals
         selected_ids = selection.items.values_list("owner_id_snapshot", flat=True)
-        selection.examples = examples(candidates.filter(owner_id__in=selected_ids))
+        if brand_matches is None:
+            selection.examples = examples(candidates.filter(owner_id__in=selected_ids))
+        else:
+            selection.examples = {
+                "Brand matches": [
+                    {
+                        "owner_id": pk,
+                        "username": brand_matches[pk].finding.owner.username,
+                        "posts": brand_matches[pk].finding.evidence["posts"],
+                        "pages": brand_matches[pk].finding.evidence["pages"],
+                        "brand": True,
+                        "matched": brand_matches[pk].posts,
+                        "total": brand_matches[pk].published,
+                        "example": brand_matches[pk].evidence["examples"][0],
+                    }
+                    for pk in selected_ids[:10]
+                ]
+            }
         selection.save(update_fields=["totals", "examples"])
     if reviewed is not None:
         return JsonResponse(
