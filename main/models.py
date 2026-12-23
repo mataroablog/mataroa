@@ -256,6 +256,53 @@ class PromotionalSpamFinding(models.Model):
     dismissed_baseline = models.JSONField(default=dict)
 
 
+class ModerationBrand(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    keywords = models.CharField(max_length=500, blank=True)
+    official_domains = models.CharField(max_length=500, blank=True)
+    enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def terms(self):
+        return [self.name, *filter(None, self.keywords.split(", "))]
+
+
+class BrandMatch(models.Model):
+    """A blog's saved evidence for one brand. Changed evidence gets a new ID."""
+
+    brand = models.ForeignKey(
+        ModerationBrand, on_delete=models.CASCADE, related_name="matches"
+    )
+    finding = models.ForeignKey(PromotionalSpamFinding, on_delete=models.CASCADE)
+    posts = models.PositiveIntegerField()
+    published = models.PositiveIntegerField()
+    priority = models.PositiveSmallIntegerField()
+    evidence = models.JSONField()
+    dismissed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["brand", "finding"], name="brand_finding_unique"
+            )
+        ]
+
+
+class BrandDestination(models.Model):
+    match = models.ForeignKey(
+        BrandMatch, on_delete=models.CASCADE, related_name="destinations"
+    )
+    kind = models.CharField(max_length=6)
+    value = models.CharField(max_length=253)
+    posts = models.PositiveIntegerField()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["kind", "value"], name="brand_destination_lookup")
+        ]
+
+
 class ModerationDeletionSelection(models.Model):
     """Frozen selection, explicitly confirmed by its reviewer before processing."""
 

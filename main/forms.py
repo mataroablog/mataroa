@@ -149,3 +149,43 @@ class ModerationPostFilterForm(forms.Form):
                 "The start date must be on or before the end date."
             )
         return cleaned
+
+
+class ModerationBrandForm(forms.ModelForm):
+    class Meta:
+        model = models.ModerationBrand
+        fields = ["name", "keywords", "official_domains", "enabled"]
+        labels = {"keywords": "Additional keywords"}
+        help_texts = {
+            "name": "The name is always included in searches.",
+            "keywords": "Comma-separated literal phrases. Letter case is ignored.",
+            "official_domains": "Comma-separated hosts to exclude from link evidence, including their subdomains.",
+        }
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        if (
+            models.ModerationBrand.objects.exclude(pk=self.instance.pk)
+            .filter(name__iexact=name)
+            .exists()
+        ):
+            raise forms.ValidationError("This brand is already on the watchlist.")
+        return name
+
+    def clean_keywords(self):
+        return ", ".join(
+            dict.fromkeys(
+                s.strip().lower()
+                for s in self.cleaned_data["keywords"].split(",")
+                if s.strip()
+            )
+        )
+
+    def clean_official_domains(self):
+        domains = []
+        for item in self.cleaned_data["official_domains"].split(","):
+            if item.strip():
+                host = item.strip().lower().rstrip(".").removeprefix("www.")
+                dj_validators.validate_domain_name(host)
+                domains.append(host)
+        return ", ".join(dict.fromkeys(domains))

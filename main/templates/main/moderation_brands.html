@@ -1,0 +1,43 @@
+{% extends 'main/layout.html' %}
+{% load humanize %}
+
+{% block title %}Moderation — Brand abuse{% endblock %}
+
+{% block content %}
+<main class="review-queue">
+    <div class="review-tools">
+        <a href="{% url 'moderation_index' %}">Moderation</a> /
+        <h1>Brand abuse</h1>
+        <a href="{% url 'moderation_brand_add' %}">Add brand</a>
+    </div>
+    <p>Review published posts, pages and profiles that mention a watched brand. A match alone does not establish abuse.</p>
+    <p>{% if scan.completed_at %}Last scan completed {{ scan.completed_at|date:"Y-m-d H:i" }}.{% elif scan.started_at %}Scan in progress · {{ scan.checked|intcomma }} blogs checked.{% else %}Awaiting the next promotional spam scan.{% endif %}</p>
+    <section class="moderation-content">
+        <table>
+            <thead>
+                <tr><th>Brand</th><th>Blogs</th><th>Matching posts</th><th>Pending</th><th>Priority</th><th>Official domains</th><th>Settings</th></tr>
+            </thead>
+            <tbody>
+                {% for brand in brands %}
+                <tr>
+                    <td>
+                        {% if brand.enabled %}
+                            <a href="{% url 'moderation_brand' brand.pk %}">{{ brand.name }}</a>
+                            {% if not scan.completed_at or brand.updated_at > scan.started_at %} · Partial results{% endif %}
+                        {% else %}{{ brand.name }} · Paused{% endif %}
+                    </td>
+                    <td>{{ brand.blogs|intcomma }}</td>
+                    <td>{{ brand.posts|intcomma }}</td>
+                    <td>{{ brand.pending|intcomma }}</td>
+                    <td>{% if brand.priority %}<a href="{% url 'moderation_brand' brand.pk %}?queue=priority">{{ brand.priority|intcomma }}</a>{% else %}0{% endif %}</td>
+                    <td>{{ brand.official_domains|default:"—" }}</td>
+                    <td><a href="{% url 'moderation_brand_edit' brand.pk %}">Edit</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7">Add a brand to start scanning.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</main>
+{% endblock content %}

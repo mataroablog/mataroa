@@ -476,6 +476,22 @@ button {
     padding: 4px 12px;
 }
 
+.brand-table {
+    min-width: 46rem;
+}
+
+.brand-table td {
+    vertical-align: top;
+}
+
+.brand-table details {
+    margin: 4px 0 0;
+}
+
+.brand-table td:nth-child(4) {
+    width: 42%;
+}
+
 .review-table {
     table-layout: fixed;
     margin-top: 12px;

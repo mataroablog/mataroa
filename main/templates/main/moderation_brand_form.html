@@ -1,0 +1,19 @@
+{% extends 'main/layout.html' %}
+
+{% block title %}Moderation — Brand watchlist{% endblock %}
+
+{% block content %}
+<main>
+    <p><a href="{% url 'moderation_brands' %}">Brand abuse</a> / Watchlist</p>
+    <h1>{% if brand %}Edit brand{% else %}Add brand{% endif %}</h1>
+    <p>Results populate during the next promotional spam scan.
+        {% if brand %}Changing these settings clears this brand’s existing matches and dismissals.{% endif %}
+    </p>
+    <form method="post">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Save brand</button>
+        <a href="{% url 'moderation_brands' %}">Cancel</a>
+    </form>
+</main>
+{% endblock content %}
