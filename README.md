@@ -731,20 +731,6 @@ a full rescan.
 Runs every six hours at 00:00, 06:00, 12:00, and 18:00 server time, with up to
 five minutes of randomized delay.
 
-#### Brand abuse
-
-Superusers can manage the watchlist at `/moderation/brands/`. QuickBooks is
-included initially. Add a brand name, optional comma-separated keywords and
-official domains. Changing a watchlist entry clears its matches and dismissals.
-The next full `scanpromotionalspam` pass populates the results.
-
-Search by blog, Mataroa URL (including `[.]` separators), domain or phone number.
-The scanner checks published posts, pages and profiles for case-insensitive
-mentions. Destination groups count matching published posts once per external
-host or formatted North American number. Review the excerpts before taking
-action. Dismissals apply to one brand and reopen when the saved evidence changes.
-Delisting affects the whole blog. Deletion uses the existing confirmation flow.
-
 ### Database Backup
 
 We use the script [`backup-database.sh`](./deploy/backup-database.sh) to dump the database and
