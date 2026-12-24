@@ -164,6 +164,14 @@
         <input type="submit" value="Save">
     </form>
 
+    {% if DODOMAIN_ENABLED and user.custom_domain %}
+    <form method="post" action="{% url 'custom_domain_connect' %}" style="margin-top: 32px;">
+        {% csrf_token %}
+        <input type="submit" value="Check DNS with doDomain"><br>
+        <span class="helptext">Opens doDomain, which checks the A record for {{ user.custom_domain }}.</span>
+    </form>
+    {% endif %}
+
     <p>
         <br>
         <a href="{% url 'user_delete' %}" class="type-delete">Delete account</a>

@@ -36,6 +36,9 @@ export POSTMARK_WEBHOOK_PASSWORD=
 # Custom domain IP
 export CUSTOM_DOMAIN_IP=
 
+# Optional doDomain secret key, adds a button to check custom domain DNS
+export DODOMAIN_SECRET_KEY=
+
 # Stripe payments details
 export STRIPE_API_KEY=
 export STRIPE_PUBLIC_KEY=

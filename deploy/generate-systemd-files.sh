@@ -38,7 +38,10 @@ REQUIRED_VARS=(
     "STRIPE_WEBHOOK_SECRET"
 )
 
-SUBST_VARS="$(printf '$%s ' "${REQUIRED_VARS[@]}")"
+# Optional environment variables
+export DODOMAIN_SECRET_KEY="${DODOMAIN_SECRET_KEY:-}"
+
+SUBST_VARS="$(printf '$%s ' "${REQUIRED_VARS[@]}" DODOMAIN_SECRET_KEY)"
 
 # Check required variables
 echo "==> Checking required environment variables..."
