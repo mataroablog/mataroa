@@ -21,6 +21,10 @@ class RedirectGrandfatherMigrationTestCase(TransactionTestCase):
 
         executor = MigrationExecutor(connection)
         executor.migrate(after)
+        # The current model knows every later column, so read it at the
+        # latest state.
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
         for user_id in (existing.pk, existing_without_redirect.pk):
             user = models.User.objects.get(pk=user_id)

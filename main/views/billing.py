@@ -65,8 +65,8 @@ def billing_overview(request):
             },
         )
 
-    # respond for monero case
-    if request.user.monero_address:
+    # respond for monero and nano cases
+    if request.user.monero_address or request.user.nano_address:
         return render(request, "main/billing_overview.html")
 
     stripe.api_key = settings.STRIPE_API_KEY

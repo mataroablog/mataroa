@@ -94,6 +94,7 @@ class UserAdmin(DjUserAdmin):
                     "stripe_customer_id",
                     "stripe_subscription_id",
                     "monero_address",
+                    "nano_address",
                     "is_premium",
                     "is_grandfathered",
                     "is_approved",

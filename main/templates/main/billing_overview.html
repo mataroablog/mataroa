@@ -49,8 +49,44 @@
     {% endif %}
     {% endif %}
 
+    {# nano case #}
+    {% if not request.user.is_grandfathered and not request.user.monero_address and request.user.nano_address %}
+    {% if request.user.is_premium %}
+    <p>
+        Currently on <strong>Premium Plan</strong>.
+    </p>
+    <p>
+        Our Premium Plan costs 45 XNO per year and includes all features including
+        the ability to set a custom domain.
+    </p>
+    <p>
+        Your Nano address is:
+    </p>
+    <code style="word-wrap: break-word; background: #ffd9c3;">
+        {{ request.user.nano_address }}
+    </code>
+    {% else %}
+    <p>
+        Currently on <strong>Free Plan</strong>.
+    </p>
+    <p>
+        Our Premium Plan costs 45 XNO per year and includes all features including
+        the ability to set a custom domain.
+    </p>
+    <p>
+        Subscribe by sending 45 XNO to the Nano address below.
+    </p>
+    <code style="word-wrap: break-word; background: #ffd9c3;">
+        {{ request.user.nano_address }}
+    </code>
+    <p>
+        Please allow 1 hour for the payment to be verified and mataroa to get up-to-date.
+    </p>
+    {% endif %}
+    {% endif %}
+
     {# stripe case #}
-    {% if not request.user.is_grandfathered and not request.user.monero_address %}
+    {% if not request.user.is_grandfathered and not request.user.monero_address and not request.user.nano_address %}
 
     {# stripe case - premium intro #}
     {% if request.user.is_premium %}

@@ -54,14 +54,17 @@ class Command(BaseCommand):
                 break
             last = list(reversed(subscription_list))[0]
 
-        # Monero and grandfathered users are not governed by Stripe state.
+        # Monero, Nano and grandfathered users are not governed by Stripe state.
         premium_users = models.User.objects.filter(is_premium=True)
         exempt_users = premium_users.filter(
             Q(is_grandfathered=True)
             | (Q(monero_address__isnull=False) & ~Q(monero_address=""))
+            | (Q(nano_address__isnull=False) & ~Q(nano_address=""))
         )
-        stripe_premium_users = premium_users.filter(is_grandfathered=False).filter(
-            Q(monero_address__isnull=True) | Q(monero_address="")
+        stripe_premium_users = (
+            premium_users.filter(is_grandfathered=False)
+            .filter(Q(monero_address__isnull=True) | Q(monero_address=""))
+            .filter(Q(nano_address__isnull=True) | Q(nano_address=""))
         )
 
         self.stdout.write(f"\nPremium users in DB: {premium_users.count()}")

@@ -159,6 +159,38 @@ class BillingIndexPremiumTestCase(TestCase):
         self.assertContains(response, b"Premium Plan")
 
 
+class BillingIndexNanoTestCase(TestCase):
+    """Test billing index shows the Nano case and never contacts Stripe."""
+
+    def setUp(self):
+        self.user = models.User.objects.create(
+            username="alice",
+            nano_address="nano_1alicenanoaddress",
+        )
+        self.client.force_login(self.user)
+
+    def test_index_free(self):
+        with patch.object(stripe.Customer, "create") as create_customer:
+            response = self.client.get(reverse("billing_overview"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, b"Free Plan")
+        self.assertContains(response, b"Subscribe by sending 45 XNO")
+        self.assertContains(response, b"nano_1alicenanoaddress")
+        self.assertNotContains(response, b"Monero")
+        create_customer.assert_not_called()
+
+    def test_index_premium(self):
+        self.user.is_premium = True
+        self.user.save()
+        with patch.object(stripe.Customer, "create") as create_customer:
+            response = self.client.get(reverse("billing_overview"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, b"Premium Plan")
+        self.assertContains(response, b"Your Nano address is:")
+        self.assertNotContains(response, b"Subscribe by sending")
+        create_customer.assert_not_called()
+
+
 class BillingInvoicesTestCase(TestCase):
     def test_void_and_draft_invoices_are_hidden(self):
         invoices = stripe.ListObject.construct_from(

@@ -34,6 +34,13 @@ class CheckStripeTestCase(TestCase):
             stripe_customer_id="cus_monero",
             stripe_subscription_id="sub_monero",
         )
+        self.nano_user = models.User.objects.create(
+            username="nano",
+            is_premium=True,
+            nano_address="nano-address",
+            stripe_customer_id="cus_nano",
+            stripe_subscription_id="sub_nano",
+        )
         self.grandfathered_user = models.User.objects.create(
             username="grandfathered",
             is_premium=True,
@@ -60,7 +67,7 @@ class CheckStripeTestCase(TestCase):
         self.assertTrue(self.stale_user.is_premium)
         self.assertEqual(self.stale_user.stripe_subscription_id, "sub_stale")
         self.assertIn(
-            "Premium users excluded from Stripe reconciliation: 2", output.getvalue()
+            "Premium users excluded from Stripe reconciliation: 3", output.getvalue()
         )
         self.assertIn("Stripe premium users requiring downgrade: 1", output.getvalue())
         self.assertIn("Dry run: no users changed", output.getvalue())
@@ -77,14 +84,17 @@ class CheckStripeTestCase(TestCase):
         self.stale_user.refresh_from_db()
         self.active_user.refresh_from_db()
         self.monero_user.refresh_from_db()
+        self.nano_user.refresh_from_db()
         self.grandfathered_user.refresh_from_db()
 
         self.assertFalse(self.stale_user.is_premium)
         self.assertIsNone(self.stale_user.stripe_subscription_id)
         self.assertTrue(self.active_user.is_premium)
         self.assertTrue(self.monero_user.is_premium)
+        self.assertTrue(self.nano_user.is_premium)
         self.assertTrue(self.grandfathered_user.is_premium)
         self.assertEqual(self.monero_user.stripe_subscription_id, "sub_monero")
+        self.assertEqual(self.nano_user.stripe_subscription_id, "sub_nano")
         self.assertEqual(
             self.grandfathered_user.stripe_subscription_id,
             "sub_grandfathered",
