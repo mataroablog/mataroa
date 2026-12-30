@@ -4,6 +4,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import PasswordResetForm as DjPasswordResetForm
 from django.contrib.auth.forms import UserCreationForm as DjUserCreationForm
 from django.core import validators as dj_validators
+from django.core.files.base import ContentFile
+from py_svg_hush import filter_svg
 
 from main import models
 
@@ -56,6 +58,8 @@ class UploadTextFilesForm(forms.Form):
 
 
 class UploadImagesForm(forms.Form):
+    max_file_size = 1_100_000
+
     file = MultipleFileField(
         validators=[
             dj_validators.FileExtensionValidator(
@@ -74,6 +78,21 @@ class UploadImagesForm(forms.Form):
             )
         ],
     )
+
+    def clean_file(self):
+        files = self.cleaned_data["file"]
+        for i, upload in enumerate(files):
+            if upload.size > self.max_file_size:
+                raise forms.ValidationError("File too big. Limit is 1MB.")
+            if upload.name.casefold().endswith(".svg"):
+                try:
+                    data = filter_svg(upload.read())
+                except ValueError as exc:
+                    raise forms.ValidationError("Invalid SVG file.") from exc
+                if len(data) > self.max_file_size:
+                    raise forms.ValidationError("File too big. Limit is 1MB.")
+                files[i] = ContentFile(data, name=upload.name)
+        return files
 
 
 class ResetAPIKeyForm(forms.Form):

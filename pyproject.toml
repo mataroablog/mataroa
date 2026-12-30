@@ -10,6 +10,7 @@ dependencies = [
     "gunicorn>=23.0",
     "markdown>=3.9",
     "psycopg[binary]>=3.2",
+    "py-svg-hush>=0.3.0",
     "pygments>=2.19",
     "stripe==13.0.1",
 ]

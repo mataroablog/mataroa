@@ -19,6 +19,30 @@ class ImageCreateTestCase(TestCase):
             self.assertEqual(models.Image.objects.get(name="vulf").extension, "jpeg")
             self.assertIsNotNone(models.Image.objects.get(name="vulf").slug)
 
+    def test_svg_upload_removes_scripts_and_event_handlers(self):
+        svg = SimpleUploadedFile(
+            "drawing.SVG",
+            b'<svg xmlns="http://www.w3.org/2000/svg" onload="example()">'
+            b'<script>example()</script><circle r="5"/></svg>',
+        )
+        response = self.client.post(reverse("image_list"), {"file": svg})
+        self.assertEqual(response.status_code, 302)
+        image = self.user.image_set.get()
+        self.assertEqual(image.extension, "svg")
+        self.assertIn(b"<circle", image.data)
+        self.assertNotIn(b"<script", image.data)
+        self.assertNotIn(b"onload", image.data)
+        self.assertNotIn(b"example()", image.data)
+
+    def test_invalid_svg_rejects_entire_upload(self):
+        files = [
+            SimpleUploadedFile("first.png", b"existing"),
+            SimpleUploadedFile("invalid.svg", b"<svg"),
+        ]
+        response = self.client.post(reverse("image_list"), {"file": files})
+        self.assertContains(response, "Invalid SVG file.")
+        self.assertFalse(self.user.image_set.exists())
+
 
 class ImageStorageQuotaTestCase(TestCase):
     def setUp(self):
@@ -165,6 +189,20 @@ class ImageRawTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.image.data, response.content)
+        self.assertEqual(response["Content-Security-Policy"], "sandbox")
+
+    def test_existing_svg_is_sandboxed(self):
+        image = self.user.image_set.create(
+            name="drawing",
+            slug="drawing",
+            extension="svg",
+            data=b'<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>',
+        )
+        self.client.logout()
+        response = self.client.get(reverse("image_raw", args=(image.slug, "svg")))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Security-Policy"], "sandbox")
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
 
 
 class ImageRawWrongExtTestCase(TestCase):
