@@ -30,3 +30,40 @@ whitespace and heading adjustments.
 
 The project lockfile no longer tracks these packages. Check upstream
 advisories separately when reviewing security updates.
+
+## Comparing rendered content
+
+`checkrendering` runs the model properties on unsaved instances without a
+database connection. It checks HTML for posts, pages, comments, bylines and
+footers, plus the text versions of posts and bylines.
+
+Use a private directory outside the checkout. The input is a gzip file of
+UTF-8 JSON lines. Each line contains a kind and the original Markdown string
+or `null`. For example, a small synthetic corpus could contain
+
+```jsonl
+["post", "## Title\n\nA **post**."]
+["page", "About"]
+["comment", "A [link](/about/)"]
+["byline", "Writer & reader"]
+["footer", null]
+```
+
+Record a baseline before changing the renderer. Keep the same corpus, row
+order, Python version and locked dependencies for the comparison.
+
+```sh
+uv run --locked python manage.py checkrendering "$corpus" "$baseline" --record --workers 4
+# After making changes
+uv run --locked python manage.py checkrendering "$corpus" "$baseline" --workers 4
+```
+
+Set `corpus` and `baseline` to absolute file paths. The command defaults to one
+worker. Recording creates a new file and refuses to replace an existing
+baseline. It stores the kind and SHA-256 digests of the input line and each
+rendered output. Keep both files private and out of Git.
+
+Comparison reports the one-based line number and property for each change.
+A changed output, rendering error or mismatched corpus makes the command
+exit unsuccessfully. Inspect the corresponding input locally. Use synthetic
+examples for any new tests in the repository.
