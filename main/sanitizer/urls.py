@@ -2,7 +2,7 @@
 # Retain only scheme recognition and host bracket checks. See LICENSE.python.
 import re
 
-from .html5lib_shim import convert_entities
+from .entities import convert_entities
 
 ALLOWED_SCHEMES = {"http", "https", "mailto"}
 

@@ -1,4 +1,4 @@
-"""Serialise html5lib tokens as Unicode for Bleach."""
+"""Serialise html5lib tokens as Unicode for Mataroa."""
 
 from html.entities import html5
 from xml.sax.saxutils import escape
