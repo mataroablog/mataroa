@@ -21,6 +21,9 @@ dev = [
     "ruff>=0.14",
 ]
 
+[tool.ruff]
+extend-exclude = ["main/vendor"]
+
 [tool.ruff.lint]
 select = [
     # pycodestyle
