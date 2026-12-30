@@ -135,3 +135,51 @@ class RenderMarkdownTests(SimpleTestCase):
             ),
             "<p>one</p><table><tbody><tr><td>two</td></tr></tbody></table>three<p></p>",
         )
+
+    def test_post_text_strips_formatting_and_keeps_paragraph_breaks(self):
+        post = models.Post(body="## Heading\n\nA [link](/a) &amp; **bold**.")
+        self.assertEqual(post.body_as_text, "Heading\n\nA link &amp; bold.")
+
+    def test_byline_keeps_only_limited_formatting(self):
+        byline = '<div><abbr title="Author" class="name">A</abbr> <span style="color: red">B</span></div>'
+        user = models.User(blog_byline=byline)
+        self.assertEqual(user.blog_byline_as_text, '<abbr title="Author">A</abbr> B')
+
+    def test_byline_escapes_obsolete_acronym_tag(self):
+        user = models.User(blog_byline="<acronym>NY</acronym>")
+        self.assertEqual(user.blog_byline_as_text, "&lt;acronym&gt;NY&lt;/acronym&gt;")
+
+    def test_link_targets_retain_their_original_spelling(self):
+        for target in (
+            "/about",
+            "#part",
+            "example.org:8080",
+            "//example.org/path",
+            "https://[::1]/",
+            "mailto:hello@example.org",
+            "HTTPS://example.org",
+            "https&#58;//example.org/?x=1&amp;y=2",
+        ):
+            with self.subTest(target=target):
+                html = f'<a href="{target}">link</a>'
+                self.assertEqual(text_processing.clean_html(html), html)
+
+    def test_unsupported_scheme_and_unbalanced_host_brackets(self):
+        for target in ("ftp://example.org", "https://[broken", "//broken]"):
+            with self.subTest(target=target):
+                html = f'<a href="{target}">link</a><img src="{target}">'
+                self.assertEqual(text_processing.clean_html(html), "<a>link</a><img>")
+
+    def test_svg_style_properties_stay_available_in_inline_css(self):
+        self.assertEqual(
+            text_processing.clean_html(
+                '<span style="fill: red; position: static; stroke: blue">ok</span>'
+            ),
+            '<span style="fill: red; stroke: blue;">ok</span>',
+        )
+
+    def test_entities_and_unfinished_tags(self):
+        self.assertEqual(
+            text_processing.clean_html("A & B &#169; &copy; &unknown; &amp; <sample"),
+            "A &amp; B &#169; &copy; &amp;unknown; &amp; &lt;sample",
+        )
