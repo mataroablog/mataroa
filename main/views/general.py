@@ -786,7 +786,11 @@ async def image_raw(request, slug, extension):
     image = await models.Image.objects.filter(slug=slug).afirst()
     if not image or extension != image.extension:
         raise Http404()
-    return HttpResponse(image.data, content_type="image/" + image.extension)
+    content_type = "image/svg+xml" if extension == "svg" else f"image/{extension}"
+    response = HttpResponse(image.data, content_type=content_type)
+    # Block scripts even in images uploaded before SVG sanitization.
+    response["Content-Security-Policy"] = "sandbox"
+    return response
 
 
 class ImageList(LoginRequiredMixin, FormView):
@@ -817,9 +821,6 @@ class ImageList(LoginRequiredMixin, FormView):
     @transaction.atomic
     def form_valid(self, form):
         files = form.cleaned_data["file"]
-        if any(f.size > 1_100_000 for f in files):
-            form.add_error("file", "File too big. Limit is 1MB.")
-            return self.form_invalid(form)
 
         # Serialize uploads for the same account before measuring its storage.
         user = models.User.objects.select_for_update().get(pk=self.request.user.pk)

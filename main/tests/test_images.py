@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -18,6 +19,50 @@ class ImageCreateTestCase(TestCase):
             self.assertTrue(models.Image.objects.filter(name="vulf").exists())
             self.assertEqual(models.Image.objects.get(name="vulf").extension, "jpeg")
             self.assertIsNotNone(models.Image.objects.get(name="vulf").slug)
+
+    def test_svg_upload_strips_scripts_and_preserves_drawing(self):
+        svg = SimpleUploadedFile(
+            "drawing.SVG",
+            b'<svg xmlns="http://www.w3.org/2000/svg" onload="example()" viewBox="0 0 10 10">'
+            b"<g><script>example()</script><foreignObject><div/></foreignObject>"
+            b'<circle r="5" onclick="example()"/></g></svg>',
+        )
+        response = self.client.post(reverse("image_list"), {"file": svg})
+        self.assertEqual(response.status_code, 302)
+        image = self.user.image_set.get()
+        self.assertEqual(image.extension, "svg")
+        root = ElementTree.fromstring(image.data)
+        ns = "{http://www.w3.org/2000/svg}"
+        self.assertEqual(
+            [e.tag for e in root.iter()], [ns + "svg", ns + "g", ns + "circle"]
+        )
+        self.assertEqual(root.attrib, {"viewBox": "0 0 10 10"})
+        self.assertEqual(root[0][0].attrib, {"r": "5"})
+
+    def test_svg_upload_strips_javascript_links(self):
+        svg = SimpleUploadedFile(
+            "links.svg",
+            b'<svg xmlns:xlink="http://www.w3.org/1999/xlink">'
+            b'<a href="JavaScript:example()"/><a xlink:href="java&#10;script:example()"/>'
+            b'<use xlink:href="#drawing"/></svg>',
+        )
+        response = self.client.post(reverse("image_list"), {"file": svg})
+        self.assertEqual(response.status_code, 302)
+        root = ElementTree.fromstring(self.user.image_set.get().data)
+        self.assertEqual(root[0].attrib, {})
+        self.assertEqual(root[1].attrib, {})
+        self.assertEqual(root[2].get("{http://www.w3.org/1999/xlink}href"), "#drawing")
+
+    def test_invalid_svg_rejects_entire_upload(self):
+        for data in (b"<svg", b"<html/>", b"<!DOCTYPE svg><svg/>"):
+            with self.subTest(data=data):
+                files = [
+                    SimpleUploadedFile("first.png", b"existing"),
+                    SimpleUploadedFile("invalid.svg", data),
+                ]
+                response = self.client.post(reverse("image_list"), {"file": files})
+                self.assertContains(response, "Invalid SVG file.")
+                self.assertFalse(self.user.image_set.exists())
 
 
 class ImageStorageQuotaTestCase(TestCase):
@@ -165,6 +210,20 @@ class ImageRawTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.image.data, response.content)
+        self.assertEqual(response["Content-Security-Policy"], "sandbox")
+
+    def test_existing_svg_is_sandboxed(self):
+        image = self.user.image_set.create(
+            name="drawing",
+            slug="drawing",
+            extension="svg",
+            data=b'<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>',
+        )
+        self.client.logout()
+        response = self.client.get(reverse("image_raw", args=(image.slug, "svg")))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Security-Policy"], "sandbox")
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
 
 
 class ImageRawWrongExtTestCase(TestCase):
