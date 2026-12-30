@@ -99,3 +99,15 @@ class RenderMarkdownTests(SimpleTestCase):
         expected = '<p><a href="https://example.org">link</a></p>'
         self.assertEqual(models.Comment(body=body).body_as_html, expected)
         self.assertEqual(models.Post(body=body).body_as_html, expected)
+
+    def test_byline_flattens_links_and_leaves_addresses_as_text(self):
+        user = models.User(
+            blog_byline="[A **bold** & _nice_ link](/url) with a@example.org"
+        )
+        self.assertEqual(
+            user.blog_byline_as_text, "A bold &amp; nice link with a@example.org"
+        )
+
+    def test_byline_matches_existing_entity_handling_inside_links(self):
+        user = models.User(blog_byline="[a &copy; b &amp; c](/url) &copy;")
+        self.assertEqual(user.blog_byline_as_text, "a  b &amp; c &copy;")

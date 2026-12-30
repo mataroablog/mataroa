@@ -1,4 +1,4 @@
-# Modified by Mataroa to use imports under main.vendor.
+# Modified by Mataroa to use local imports and share entity handling.
 # flake8: noqa
 """
 Shim module between Bleach and html5lib. This makes it easier to upgrade the
@@ -711,6 +711,28 @@ def next_possible_entity(text):
             yield part
         elif i % 2 == 0:
             yield "&" + part
+
+
+def extract_entities(token):
+    """Preserve HTML entities when serialising text with entity parsing disabled."""
+    data = token["data"]
+    if "&" not in data:
+        yield token
+        return
+
+    for part in next_possible_entity(data):
+        if not part:
+            continue
+        entity = match_entity(part) if part.startswith("&") else None
+        if entity is not None:
+            if entity == "amp":
+                # Keep ampersands as text so the serialiser escapes them once.
+                yield {"type": "Characters", "data": "&"}
+            else:
+                yield {"type": "Entity", "name": entity}
+            part = part[len(entity) + 2:]
+        if part:
+            yield {"type": "Characters", "data": part}
 
 
 class BleachHTMLSerializer(HTMLSerializer):
