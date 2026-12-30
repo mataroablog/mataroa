@@ -1,3 +1,4 @@
+# Modified by Mataroa to use imports under main.vendor.
 """Module for supporting the lxml.etree library. The idea here is to use as much
 of the native library as possible, without using fragile hacks like custom element
 names that break between releases. The downside of this is that we cannot represent
@@ -28,7 +29,7 @@ from . import etree as etree_builders
 from .. import _ihatexml
 
 import lxml.etree as etree
-from bleach.six_shim import PY3, binary_type
+from main.vendor.bleach.six_shim import PY3, binary_type
 
 
 fullTree = True

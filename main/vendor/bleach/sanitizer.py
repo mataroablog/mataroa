@@ -1,11 +1,12 @@
+# Modified by Mataroa to use imports under main.vendor.
 from itertools import chain
 import re
 import warnings
 
 from xml.sax.saxutils import unescape
 
-from bleach import html5lib_shim
-from bleach import parse_shim
+from main.vendor.bleach import html5lib_shim
+from main.vendor.bleach import parse_shim
 
 
 #: Set of allowed tags

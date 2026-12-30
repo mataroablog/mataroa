@@ -1,3 +1,4 @@
+# Modified by Mataroa to use imports under main.vendor.
 """Deprecated from html5lib 1.1.
 
 See `here <https://github.com/html5lib/html5lib-python/issues/443>`_ for
@@ -12,7 +13,7 @@ import re
 import warnings
 from xml.sax.saxutils import escape, unescape
 
-from bleach.six_shim import urllib_parse as urlparse
+from main.vendor.bleach.six_shim import urllib_parse as urlparse
 
 from . import base
 from ..constants import namespaces, prefixes

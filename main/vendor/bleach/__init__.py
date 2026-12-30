@@ -1,8 +1,9 @@
-from bleach.linkifier import (
+# Modified by Mataroa to use imports under main.vendor.
+from main.vendor.bleach.linkifier import (
     DEFAULT_CALLBACKS,
     Linker,
 )
-from bleach.sanitizer import (
+from main.vendor.bleach.sanitizer import (
     ALLOWED_ATTRIBUTES,
     ALLOWED_PROTOCOLS,
     ALLOWED_TAGS,

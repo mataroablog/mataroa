@@ -1,7 +1,8 @@
+# Modified by Mataroa to use imports under main.vendor.
 import re
 import sys
 
-from webencodings import ascii_lower
+from main.vendor.webencodings import ascii_lower
 
 from .ast import (  # isort: skip
     AtKeywordToken, Comment, CurlyBracketsBlock, DimensionToken, FunctionBlock,

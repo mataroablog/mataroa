@@ -1,3 +1,4 @@
+# Modified by Mataroa to use imports under main.vendor.
 from __future__ import absolute_import, division, unicode_literals
 
 from types import ModuleType
@@ -7,7 +8,7 @@ try:
 except ImportError:
     from collections import Mapping
 
-from bleach.six_shim import text_type, PY3
+from main.vendor.bleach.six_shim import text_type, PY3
 
 if PY3:
     import xml.etree.ElementTree as default_etree

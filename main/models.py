@@ -3,7 +3,6 @@ import binascii
 import os
 import uuid
 
-import bleach
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -12,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from main import scheme, text_processing, validators
+from main.vendor import bleach
 
 
 def _generate_key():

@@ -1,9 +1,10 @@
+# Modified by Mataroa to use imports under main.vendor.
 from __future__ import absolute_import, division, unicode_literals
 
 from collections import OrderedDict
 import re
 
-from bleach.six_shim import string_types
+from main.vendor.bleach.six_shim import string_types
 
 from . import base
 from .._utils import moduleFactoryFactory

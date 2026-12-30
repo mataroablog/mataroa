@@ -1,6 +1,7 @@
+# Modified by Mataroa to use imports under main.vendor.
 from __future__ import absolute_import, division, unicode_literals
 
-from bleach.six_shim import unichr as chr
+from main.vendor.bleach.six_shim import unichr as chr
 
 from collections import deque, OrderedDict
 from sys import version_info

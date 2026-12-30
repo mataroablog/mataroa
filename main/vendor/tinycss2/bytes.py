@@ -1,4 +1,5 @@
-from webencodings import UTF8, decode, lookup
+# Modified by Mataroa to use imports under main.vendor.
+from main.vendor.webencodings import UTF8, decode, lookup
 
 from .parser import parse_stylesheet
 

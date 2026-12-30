@@ -1,13 +1,14 @@
+# Modified by Mataroa to use imports under main.vendor.
 from __future__ import absolute_import, division, unicode_literals
 
-from bleach.six_shim import text_type
-from bleach.six_shim import http_client, urllib
+from main.vendor.bleach.six_shim import text_type
+from main.vendor.bleach.six_shim import http_client, urllib
 
 import codecs
 import re
 from io import BytesIO, StringIO
 
-import webencodings
+from main.vendor import webencodings
 
 from .constants import EOF, spaceCharacters, asciiLetters, asciiUppercase
 from .constants import _ReparseException

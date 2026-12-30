@@ -4,15 +4,15 @@ import uuid
 import zipfile
 from xml.etree import ElementTree
 
-import bleach
 import markdown
 import pygments
-from bleach.css_sanitizer import CSSSanitizer
 from django.utils.text import slugify
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import ClassNotFound, get_lexer_by_name, get_lexer_for_filename
 
 from main import denylist, models
+from main.vendor import bleach
+from main.vendor.bleach.css_sanitizer import CSSSanitizer
 
 
 def get_approx_number(number):

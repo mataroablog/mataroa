@@ -1,3 +1,4 @@
+# Modified by Mataroa to use imports under main.vendor.
 # flake8: noqa
 """
 Shim module between Bleach and html5lib. This makes it easier to upgrade the
@@ -14,27 +15,27 @@ warnings.filterwarnings(
     "ignore",
     message="html5lib's sanitizer is deprecated",
     category=DeprecationWarning,
-    module="bleach._vendor.html5lib",
+    module="main.vendor.bleach._vendor.html5lib",
 )
 
-from bleach._vendor.html5lib import (  # noqa: E402 module level import not at top of file
+from main.vendor.bleach._vendor.html5lib import (  # noqa: E402 module level import not at top of file
     HTMLParser,
     getTreeWalker,
 )
-from bleach._vendor.html5lib import (
+from main.vendor.bleach._vendor.html5lib import (
     constants,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib.constants import (  # noqa: E402 module level import not at top of file
+from main.vendor.bleach._vendor.html5lib.constants import (  # noqa: E402 module level import not at top of file
     namespaces,
     prefixes,
 )
-from bleach._vendor.html5lib.constants import (
+from main.vendor.bleach._vendor.html5lib.constants import (
     _ReparseException as ReparseException,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib.filters.base import (
+from main.vendor.bleach._vendor.html5lib.filters.base import (
     Filter,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib.filters.sanitizer import (
+from main.vendor.bleach._vendor.html5lib.filters.sanitizer import (
     allowed_protocols,
     allowed_css_properties,
     allowed_svg_properties,
@@ -42,21 +43,21 @@ from bleach._vendor.html5lib.filters.sanitizer import (
     svg_attr_val_allows_ref,
     svg_allow_local_href,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib.filters.sanitizer import (
+from main.vendor.bleach._vendor.html5lib.filters.sanitizer import (
     Filter as SanitizerFilter,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib._inputstream import (
+from main.vendor.bleach._vendor.html5lib._inputstream import (
     HTMLInputStream,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib.serializer import (
+from main.vendor.bleach._vendor.html5lib.serializer import (
     escape,
     HTMLSerializer,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib._tokenizer import (
+from main.vendor.bleach._vendor.html5lib._tokenizer import (
     attributeMap,
     HTMLTokenizer,
 )  # noqa: E402 module level import not at top of file
-from bleach._vendor.html5lib._trie import (
+from main.vendor.bleach._vendor.html5lib._trie import (
     Trie,
 )  # noqa: E402 module level import not at top of file
 

@@ -1,7 +1,8 @@
+# Modified by Mataroa to use imports under main.vendor.
 from __future__ import absolute_import, division, unicode_literals
 # pylint:disable=protected-access
 
-from bleach.six_shim import text_type
+from main.vendor.bleach.six_shim import text_type
 
 import re
 

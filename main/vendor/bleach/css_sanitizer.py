@@ -1,4 +1,5 @@
-import tinycss2
+# Modified by Mataroa to use imports under main.vendor.
+from main.vendor import tinycss2
 
 
 ALLOWED_CSS_PROPERTIES = frozenset(

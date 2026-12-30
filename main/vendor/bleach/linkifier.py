@@ -1,9 +1,10 @@
+# Modified by Mataroa to use imports under main.vendor.
 import re
 
 from urllib.parse import quote
 
-from bleach import callbacks as linkify_callbacks
-from bleach import html5lib_shim
+from main.vendor.bleach import callbacks as linkify_callbacks
+from main.vendor.bleach import html5lib_shim
 
 
 #: List of default callbacks

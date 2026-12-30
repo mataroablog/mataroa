@@ -1,3 +1,4 @@
+# Modified by Mataroa to use imports under main.vendor.
 """
 
 Data structures for the CSS abstract syntax tree.
@@ -5,7 +6,7 @@ Data structures for the CSS abstract syntax tree.
 """
 
 
-from webencodings import ascii_lower
+from main.vendor.webencodings import ascii_lower
 
 from .serializer import _serialize_to, serialize_identifier, serialize_name
 
