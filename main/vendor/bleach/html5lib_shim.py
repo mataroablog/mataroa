@@ -7,11 +7,11 @@ html5lib library without having to change a lot of code.
 
 import re
 import string
+from html.entities import html5
 from xml.sax.saxutils import escape
 
 from ._vendor.html5lib import constants
-from ._vendor.html5lib._tokenizer import HTMLTokenizer, attributeMap
-from ._vendor.html5lib._trie import Trie
+from ._vendor.html5lib._tokenizer import HTMLTokenizer
 from ._vendor.html5lib.constants import namespaces, prefixes
 from ._vendor.html5lib.filters.base import Filter
 from ._vendor.html5lib.filters.sanitizer import (
@@ -24,11 +24,11 @@ from ._vendor.html5lib.serializer import HTMLSerializer
 from ._vendor.html5lib.treewalkers import TreeWalker
 
 
-#: Map of entity name to expanded entity
-ENTITIES = constants.entities
-
-#: Trie of html entity string -> character representation
-ENTITIES_TRIE = Trie(ENTITIES)
+# Text rendering historically recognises prefixes too. Attribute and URL
+# handling additionally require a lookup of the actual entity.
+ENTITY_PREFIXES = frozenset(
+    name[:i] for name in html5 for i in range(1, len(name) + 1)
+)
 
 #: Token type constants--these never change
 TAG_TOKEN_TYPES = {
@@ -262,10 +262,9 @@ class InputStreamWithMemory:
 class BleachHTMLTokenizer(HTMLTokenizer):
     """Tokenizer that doesn't consume character entities"""
 
-    def __init__(self, consume_entities=False, **kwargs):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.consume_entities = consume_entities
 
         # Wrap the stream with one that remembers the history
         self.stream = InputStreamWithMemory(self.stream)
@@ -283,13 +282,9 @@ class BleachHTMLTokenizer(HTMLTokenizer):
                     and token["type"] in TAG_TOKEN_TYPES
                     and token.get("data")
                 ):
-                    # token["data"] is an html5lib attributeMap
-                    # (OrderedDict 3.7+ and dict otherwise)
-                    # of attr name to attr value
-                    #
                     # Remove attribute names that have ', " or < in them
                     # because those characters are invalid for attribute names.
-                    token["data"] = attributeMap(
+                    token["data"] = dict(
                         (attr_name, attr_value)
                         for attr_name, attr_value in token["data"].items()
                         if (
@@ -404,24 +399,6 @@ class BleachHTMLTokenizer(HTMLTokenizer):
             else:
                 yield last_error_token
 
-    def consumeEntity(self, allowedChar=None, fromAttribute=False):
-        # If this tokenizer is set to consume entities, then we can let the
-        # superclass do its thing.
-        if self.consume_entities:
-            return super().consumeEntity(allowedChar, fromAttribute)
-
-        # If this tokenizer is set to not consume entities, then we don't want
-        # to consume and convert them, so this overrides the html5lib tokenizer's
-        # consumeEntity so that it's now a no-op.
-        #
-        # However, when that gets called, it's consumed an &, so we put that back in
-        # the stream.
-        if fromAttribute:
-            self.currentToken["data"][-1][1] += "&"
-
-        else:
-            self.tokenQueue.append({"type": TAG_TOKEN_TYPE_CHARACTERS, "data": "&"})
-
     def tagOpenState(self):
         # This state marks a < that is either a StartTag, EndTag, EmptyTag,
         # or ParseError. In all cases, we want to drop any stream history
@@ -492,7 +469,6 @@ class BleachHTMLParser(HTMLParser):
             frozenset((tag.lower() for tag in tags)) if tags is not None else None
         )
         self.strip = strip
-        self.consume_entities = consume_entities
         super().__init__(**kwargs)
 
     def parseFragment(self, stream):
@@ -502,7 +478,7 @@ class BleachHTMLParser(HTMLParser):
         # Parse noscript as in a browser with JavaScript enabled.
         self.scripting = True
         self.tokenizer = BleachHTMLTokenizer(
-            stream=stream, consume_entities=self.consume_entities, parser=self
+            stream=stream, parser=self
         )
         self.reset()
         self.mainLoop()
@@ -540,7 +516,7 @@ def convert_entity(value):
         else:
             return None
 
-    return ENTITIES.get(value, None)
+    return html5.get(value, None)
 
 
 def convert_entities(text):
@@ -578,83 +554,33 @@ def convert_entities(text):
     return "".join(new_text)
 
 
-def match_entity(stream):
-    """Returns first entity in stream or None if no entity exists
+def match_entity(part):
+    """Return the entity name without delimiters, or None for a bare ampersand."""
+    if not part.startswith("&#"):
+        name, end, _ = part[1:].partition(";")
+        return name if end and name in ENTITY_PREFIXES else None
 
-    Note: For Bleach purposes, entities must start with a "&" and end with a
-    ";". This ignores ambiguous character entities that have no ";" at the end.
-
-    :arg stream: the character stream
-
-    :returns: the entity string without "&" or ";" if it's a valid character
-        entity; ``None`` otherwise
-
-    """
-    # Nix the & at the beginning
-    if stream[0] != "&":
-        raise ValueError('Stream should begin with "&"')
-
-    stream = stream[1:]
-
-    stream = list(stream)
-    possible_entity = ""
-    end_characters = "<&=;" + string.whitespace
-
-    # Handle number entities
-    if stream and stream[0] == "#":
-        possible_entity = "#"
-        stream.pop(0)
-
-        if stream and stream[0] in ("x", "X"):
-            allowed = "0123456789abcdefABCDEF"
-            possible_entity += stream.pop(0)
-        else:
-            allowed = "0123456789"
-
-        # FIXME(willkg): Do we want to make sure these are valid number
-        # entities? This doesn't do that currently.
-        while stream and stream[0] not in end_characters:
-            c = stream.pop(0)
-            if c not in allowed:
-                break
-            possible_entity += c
-
-        if possible_entity and stream and stream[0] == ";":
-            return possible_entity
-        return None
-
-    # Handle character entities
-    while stream and stream[0] not in end_characters:
-        c = stream.pop(0)
-        possible_entity += c
-        if not ENTITIES_TRIE.has_keys_with_prefix(possible_entity):
-            # If it's not a prefix, then it's not an entity and we're
-            # out
-            return None
-
-    if possible_entity and stream and stream[0] == ";":
-        return possible_entity
-
+    # Numeric references may be decimal or hexadecimal. Keep the original
+    # tokenizer's recovery when a stray character precedes the semicolon.
+    is_hex = part.startswith(("&#x", "&#X"))
+    digits = string.hexdigits if is_hex else string.digits
+    index = 3 if is_hex else 2
+    while index < len(part) and part[index] in digits:
+        index += 1
+    end = index
+    if index < len(part) and part[index] not in "<&=;" + string.whitespace:
+        end += 1
+    if part.startswith(";", end):
+        return part[1:index]
     return None
 
 
-AMP_SPLIT_RE = re.compile("(&)")
-
-
 def next_possible_entity(text):
-    """Takes a text and generates a list of possible entities
-
-    :arg text: the text to look at
-
-    :returns: generator where each part (except the first) starts with an
-        "&"
-
-    """
-    for i, part in enumerate(AMP_SPLIT_RE.split(text)):
-        if i == 0:
-            yield part
-        elif i % 2 == 0:
-            yield "&" + part
+    """Split before each ampersand, keeping it with the following text."""
+    first, *parts = text.split("&")
+    yield first
+    for part in parts:
+        yield "&" + part
 
 
 def extract_entities(token):
