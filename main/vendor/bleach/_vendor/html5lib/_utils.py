@@ -35,6 +35,7 @@ class MethodDispatcher(dict):
 
 class BoundMethodDispatcher(Mapping):
     """Wraps a MethodDispatcher, binding its return values to `instance`"""
+
     def __init__(self, instance, dispatcher):
         self.instance = instance
         self.dispatcher = dispatcher

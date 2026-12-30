@@ -6,7 +6,6 @@ from .constants import booleanAttributes, entities
 
 
 class HTMLSerializer(object):
-
     def __init__(self, *, escape_lt_in_attrs=False):
         self.escape_lt_in_attrs = escape_lt_in_attrs
         self.errors = []
@@ -27,7 +26,9 @@ class HTMLSerializer(object):
                 if token["systemId"]:
                     if token["systemId"].find('"') >= 0:
                         if token["systemId"].find("'") >= 0:
-                            self.serializeError("System identifier contains both single and double quote characters")
+                            self.serializeError(
+                                "System identifier contains both single and double quote characters"
+                            )
                         quote_char = "'"
                     else:
                         quote_char = '"'
@@ -48,8 +49,9 @@ class HTMLSerializer(object):
                 for (_, attr), value in token["data"].items():
                     yield " "
                     yield attr
-                    if (attr in booleanAttributes.get(name, ()) or
-                            attr in booleanAttributes.get("", ())):
+                    if attr in booleanAttributes.get(
+                        name, ()
+                    ) or attr in booleanAttributes.get("", ()):
                         continue
                     yield "="
                     value = value.replace("&", "&amp;")
@@ -93,4 +95,5 @@ class HTMLSerializer(object):
 
 class SerializeError(Exception):
     """Error in serialized tree"""
+
     pass

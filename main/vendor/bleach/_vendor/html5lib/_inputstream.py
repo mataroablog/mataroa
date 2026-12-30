@@ -5,9 +5,9 @@ from io import StringIO
 
 from .constants import EOF
 
-invalid_unicode_no_surrogate = "[\u0001-\u0008\u000B\u000E-\u001F\u007F-\u009F\uFDD0-\uFDEF\uFFFE\uFFFF\U0001FFFE\U0001FFFF\U0002FFFE\U0002FFFF\U0003FFFE\U0003FFFF\U0004FFFE\U0004FFFF\U0005FFFE\U0005FFFF\U0006FFFE\U0006FFFF\U0007FFFE\U0007FFFF\U0008FFFE\U0008FFFF\U0009FFFE\U0009FFFF\U000AFFFE\U000AFFFF\U000BFFFE\U000BFFFF\U000CFFFE\U000CFFFF\U000DFFFE\U000DFFFF\U000EFFFE\U000EFFFF\U000FFFFE\U000FFFFF\U0010FFFE\U0010FFFF]"  # noqa
+invalid_unicode_no_surrogate = "[\u0001-\u0008\u000b\u000e-\u001f\u007f-\u009f\ufdd0-\ufdef\ufffe\uffff\U0001fffe\U0001ffff\U0002fffe\U0002ffff\U0003fffe\U0003ffff\U0004fffe\U0004ffff\U0005fffe\U0005ffff\U0006fffe\U0006ffff\U0007fffe\U0007ffff\U0008fffe\U0008ffff\U0009fffe\U0009ffff\U000afffe\U000affff\U000bfffe\U000bffff\U000cfffe\U000cffff\U000dfffe\U000dffff\U000efffe\U000effff\U000ffffe\U000fffff\U0010fffe\U0010ffff]"  # noqa
 
-invalid_unicode_re = re.compile(invalid_unicode_no_surrogate[:-1] + "\uD800-\uDFFF]")
+invalid_unicode_re = re.compile(invalid_unicode_no_surrogate[:-1] + "\ud800-\udfff]")
 
 
 # Cache for charsUntil()
@@ -39,9 +39,9 @@ class HTMLInputStream:
 
     def _position(self, offset):
         chunk = self.chunk
-        nLines = chunk.count('\n', 0, offset)
+        nLines = chunk.count("\n", 0, offset)
         positionLine = self.prevNumLines + nLines
-        lastLinePos = chunk.rfind('\n', 0, offset)
+        lastLinePos = chunk.rfind("\n", 0, offset)
         if lastLinePos == -1:
             positionColumn = self.prevNumCols + offset
         else:
@@ -54,8 +54,8 @@ class HTMLInputStream:
         return (line + 1, col)
 
     def char(self):
-        """ Read one character from the stream or queue if available. Return
-            EOF when EOF is reached.
+        """Read one character from the stream or queue if available. Return
+        EOF when EOF is reached.
         """
         # Read a new chunk from the input stream if necessary
         if self.chunkOffset >= self.chunkSize:
@@ -110,7 +110,7 @@ class HTMLInputStream:
             self.errors.append("invalid-codepoint")
 
     def charsUntil(self, characters, opposite=False):
-        """ Returns a string of characters from the stream up to but not
+        """Returns a string of characters from the stream up to but not
         including any character in 'characters' or EOF. 'characters' must be
         a container that supports the 'in' method and iteration over its
         characters.
@@ -122,11 +122,13 @@ class HTMLInputStream:
         except KeyError:
             if __debug__:
                 for c in characters:
-                    assert(ord(c) < 128)
+                    assert ord(c) < 128
             regex = "".join(["\\x%02x" % ord(c) for c in characters])
             if not opposite:
                 regex = "^%s" % regex
-            chars = charsUntilRegEx[(characters, opposite)] = re.compile("[%s]+" % regex)
+            chars = charsUntilRegEx[(characters, opposite)] = re.compile(
+                "[%s]+" % regex
+            )
 
         rv = []
 
@@ -143,12 +145,12 @@ class HTMLInputStream:
                 # If not the whole chunk matched, return everything
                 # up to the part that didn't match
                 if end != self.chunkSize:
-                    rv.append(self.chunk[self.chunkOffset:end])
+                    rv.append(self.chunk[self.chunkOffset : end])
                     self.chunkOffset = end
                     break
             # If the whole remainder of the chunk matched,
             # use it all and read the next chunk
-            rv.append(self.chunk[self.chunkOffset:])
+            rv.append(self.chunk[self.chunkOffset :])
             if not self.readChunk():
                 # Reached EOF
                 break

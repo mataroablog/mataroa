@@ -1,15 +1,14 @@
-# Modified by Mataroa to use imports under main.vendor.
-from xml.etree import ElementTree
-
-from collections import OrderedDict
+# Modified by Mataroa to use the standard library ElementTree directly.
 import re
-
+from collections import OrderedDict
+from xml.etree import ElementTree
 
 from . import base
 
 tag_regexp = re.compile("{([^}]*)}(.*)")
 
 ElementTreeCommentType = ElementTree.Comment("asd").tag
+
 
 class TreeWalker(base.NonRecursiveTreeWalker):
     """Given the particular ElementTree representation, this implementation,
@@ -25,6 +24,7 @@ class TreeWalker(base.NonRecursiveTreeWalker):
     4. A flag "text", "tail" or None to indicate if the current node is a
        text node; either the text or tail of the current element (1)
     """
+
     def getNodeDetails(self, node):
         if isinstance(node, tuple):  # It might be the root Element
             elt, _, _, flag = node
@@ -33,15 +33,14 @@ class TreeWalker(base.NonRecursiveTreeWalker):
             else:
                 node = elt
 
-        if not(hasattr(node, "tag")):
+        if not (hasattr(node, "tag")):
             node = node.getroot()
 
         if node.tag in ("DOCUMENT_ROOT", "DOCUMENT_FRAGMENT"):
             return (base.DOCUMENT,)
 
         elif node.tag == "<!DOCTYPE>":
-            return (base.DOCTYPE, node.text,
-                    node.get("publicId"), node.get("systemId"))
+            return (base.DOCTYPE, node.text, node.get("publicId"), node.get("systemId"))
 
         elif node.tag == ElementTreeCommentType:
             return base.COMMENT, node.text
@@ -62,8 +61,7 @@ class TreeWalker(base.NonRecursiveTreeWalker):
                     attrs[(match.group(1), match.group(2))] = value
                 else:
                     attrs[(None, name)] = value
-            return (base.ELEMENT, namespace, tag,
-                    attrs, len(node) or node.text)
+            return (base.ELEMENT, namespace, tag, attrs, len(node) or node.text)
 
     def getFirstChild(self, node):
         if isinstance(node, tuple):

@@ -340,14 +340,6 @@ class BleachSanitizerFilter(html5lib_shim.Filter):
     def sanitize_token(self, token):
         """Sanitize a token either by HTML-encoding or dropping.
 
-        Unlike sanitizer.Filter, allowed_attributes can be a dict of {'tag':
-        ['attribute', 'pairs'], 'tag': callable}.
-
-        Here callable is a function with two arguments of attribute name and
-        value. It should return true of false.
-
-        Also gives the option to strip tags instead of encoding.
-
         :arg dict token: token to sanitize
 
         :returns: token or list of tokens

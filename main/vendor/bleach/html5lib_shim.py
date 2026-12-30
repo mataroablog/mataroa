@@ -7,7 +7,6 @@ html5lib library without having to change a lot of code.
 
 import re
 import string
-
 from xml.sax.saxutils import escape
 
 from ._vendor.html5lib import constants

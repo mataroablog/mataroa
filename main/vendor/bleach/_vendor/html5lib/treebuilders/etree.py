@@ -1,19 +1,16 @@
-# Modified by Mataroa to use imports under main.vendor.
-from xml.etree import ElementTree
-# pylint:disable=protected-access
-
-
+# Modified by Mataroa to use the standard library ElementTree directly.
 from copy import copy
+from xml.etree import ElementTree
 
-from . import base
 from ..constants import namespaces
+from . import base
+
 
 class Element(base.Node):
     def __init__(self, name, namespace=None):
         self._name = name
         self._namespace = namespace
-        self._element = ElementTree.Element(self._getETreeTag(name,
-                                                              namespace))
+        self._element = ElementTree.Element(self._getETreeTag(name, namespace))
         if namespace is None:
             self.nameTuple = namespaces["html"], self._name
         else:
@@ -96,7 +93,7 @@ class Element(base.Node):
         node.parent = None
 
     def insertText(self, data, insertBefore=None):
-        if not(len(self._element)):
+        if not (len(self._element)):
             if not self._element.text:
                 self._element.text = ""
             self._element.text += data
@@ -135,6 +132,7 @@ class Element(base.Node):
         self._element.text = ""
         base.Node.reparentChildren(self, newParent)
 
+
 class Comment(Element):
     def __init__(self, data):
         # Use the superclass constructor to set all properties on the
@@ -151,6 +149,7 @@ class Comment(Element):
         self._element.text = value
 
     data = property(_getData, _setData)
+
 
 class DocumentType(Element):
     def __init__(self, name, publicId, systemId):
@@ -177,13 +176,16 @@ class DocumentType(Element):
 
     systemId = property(_getSystemId, _setSystemId)
 
+
 class Document(Element):
     def __init__(self):
         Element.__init__(self, "DOCUMENT_ROOT")
 
+
 class DocumentFragment(Element):
     def __init__(self):
         Element.__init__(self, "DOCUMENT_FRAGMENT")
+
 
 class TreeBuilder(base.TreeBuilder):
     documentClass = Document
