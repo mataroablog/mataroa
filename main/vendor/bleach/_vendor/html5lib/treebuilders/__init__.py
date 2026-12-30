@@ -1,7 +1,3 @@
-"""Mataroa uses the standard library ElementTree backend."""
+from .etree import TreeBuilder
 
-from xml.etree import ElementTree
-
-from .etree import getETreeModule
-
-TreeBuilder = getETreeModule(ElementTree).TreeBuilder
+__all__ = ["TreeBuilder"]
