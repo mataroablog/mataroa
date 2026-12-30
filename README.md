@@ -502,8 +502,10 @@ Current list of top-level PyPI dependencies (source at [`pyproject.toml`](pyproj
 * [gunicorn](https://pypi.org/project/gunicorn/)
 * [Markdown](https://pypi.org/project/Markdown/)
 * [Pygments](https://pypi.org/project/Pygments/)
-* [bleach](https://pypi.org/project/bleach/)
 * [stripe](https://pypi.org/project/stripe/)
+
+Mataroa maintains [Bleach and its dependencies in the repository](main/vendor/README.md)
+for HTML and inline CSS sanitisation.
 
 #### Adding a new dependency
 
