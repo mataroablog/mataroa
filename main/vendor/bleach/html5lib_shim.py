@@ -7,59 +7,23 @@ html5lib library without having to change a lot of code.
 
 import re
 import string
-import warnings
 
-# ignore html5lib deprecation warnings to use bleach; we are bleach
-# apply before we import submodules that import html5lib
-warnings.filterwarnings(
-    "ignore",
-    message="html5lib's sanitizer is deprecated",
-    category=DeprecationWarning,
-    module="main.vendor.bleach._vendor.html5lib",
-)
+from xml.sax.saxutils import escape
 
-from main.vendor.bleach._vendor.html5lib import (  # noqa: E402 module level import not at top of file
-    HTMLParser,
-    getTreeWalker,
-)
-from main.vendor.bleach._vendor.html5lib import (
-    constants,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.constants import (  # noqa: E402 module level import not at top of file
-    namespaces,
-    prefixes,
-)
-from main.vendor.bleach._vendor.html5lib.constants import (
-    _ReparseException as ReparseException,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.filters.base import (
-    Filter,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.filters.sanitizer import (
-    allowed_protocols,
-    allowed_css_properties,
-    allowed_svg_properties,
+from ._vendor.html5lib import constants
+from ._vendor.html5lib._tokenizer import HTMLTokenizer, attributeMap
+from ._vendor.html5lib._trie import Trie
+from ._vendor.html5lib.constants import _ReparseException as ReparseException
+from ._vendor.html5lib.constants import namespaces, prefixes
+from ._vendor.html5lib.filters.base import Filter
+from ._vendor.html5lib.filters.sanitizer import (
     attr_val_is_uri,
-    svg_attr_val_allows_ref,
     svg_allow_local_href,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.filters.sanitizer import (
-    Filter as SanitizerFilter,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib._inputstream import (
-    HTMLInputStream,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.serializer import (
-    escape,
-    HTMLSerializer,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib._tokenizer import (
-    attributeMap,
-    HTMLTokenizer,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib._trie import (
-    Trie,
-)  # noqa: E402 module level import not at top of file
+    svg_attr_val_allows_ref,
+)
+from ._vendor.html5lib.html5parser import HTMLParser
+from ._vendor.html5lib.serializer import HTMLSerializer
+from ._vendor.html5lib.treewalkers import TreeWalker
 
 
 #: Map of entity name to expanded entity

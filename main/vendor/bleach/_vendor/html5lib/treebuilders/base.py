@@ -408,11 +408,3 @@ class TreeBuilder(object):
         fragment = self.fragmentClass()
         self.openElements[0].reparentChildren(fragment)
         return fragment
-
-    def testSerializer(self, node):
-        """Serialize the subtree of node in the format required by unit tests
-
-        :arg node: the node from which to start serializing
-
-        """
-        raise NotImplementedError

@@ -27,8 +27,6 @@ def remove_links(html):
         consume_entities=False,
         namespaceHTMLElements=False,
     )
-    walker = html5lib_shim.getTreeWalker("etree")
-    serializer = html5lib_shim.BleachHTMLSerializer(
-        quote_attr_values="always", omit_optional_tags=False, resolve_entities=False
-    )
+    walker = html5lib_shim.TreeWalker
+    serializer = html5lib_shim.BleachHTMLSerializer()
     return serializer.render(_without_links(walker(parser.parseFragment(html))))

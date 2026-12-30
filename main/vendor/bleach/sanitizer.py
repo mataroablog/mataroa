@@ -91,7 +91,6 @@ class Cleaner:
         protocols=ALLOWED_PROTOCOLS,
         strip=False,
         strip_comments=True,
-        filters=None,
         css_sanitizer=None,
     ):
         """Initializes a Cleaner
@@ -109,15 +108,6 @@ class Cleaner:
 
         :arg bool strip_comments: whether or not to strip HTML comments
 
-        :arg list filters: list of html5lib Filter classes to pass streamed content through
-
-            .. seealso:: http://html5lib.readthedocs.io/en/latest/movingparts.html#filters
-
-            .. Warning::
-
-               Using filters changes the output of ``bleach.Cleaner.clean``.
-               Make sure the way the filters change the output are secure.
-
         :arg CSSSanitizer css_sanitizer: instance with a "sanitize_css" method for
             sanitizing style attribute values and style text; defaults to None
 
@@ -127,7 +117,6 @@ class Cleaner:
         self.protocols = protocols
         self.strip = strip
         self.strip_comments = strip_comments
-        self.filters = filters or []
         self.css_sanitizer = css_sanitizer
 
         self.parser = html5lib_shim.BleachHTMLParser(
@@ -136,19 +125,8 @@ class Cleaner:
             consume_entities=False,
             namespaceHTMLElements=False,
         )
-        self.walker = html5lib_shim.getTreeWalker("etree")
-        self.serializer = html5lib_shim.BleachHTMLSerializer(
-            quote_attr_values="always",
-            omit_optional_tags=False,
-            escape_lt_in_attrs=True,
-            # We want to leave entities as they are without escaping or
-            # resolving or expanding
-            resolve_entities=False,
-            # Bleach has its own sanitizer, so don't use the html5lib one
-            sanitize=False,
-            # clean preserves attr order
-            alphabetical_attributes=False,
-        )
+        self.walker = html5lib_shim.TreeWalker
+        self.serializer = html5lib_shim.BleachHTMLSerializer(escape_lt_in_attrs=True)
 
         if css_sanitizer is None:
             # FIXME(willkg): this doesn't handle when attributes or an
@@ -200,10 +178,6 @@ class Cleaner:
             allowed_protocols=self.protocols,
         )
 
-        # Apply any filters after the BleachSanitizerFilter
-        for filter_class in self.filters:
-            filtered = filter_class(source=filtered)
-
         return self.serializer.render(filtered)
 
 
@@ -250,7 +224,7 @@ def attribute_filter_factory(attributes):
     raise ValueError("attributes needs to be a callable, a list or a dict")
 
 
-class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
+class BleachSanitizerFilter(html5lib_shim.Filter):
     """html5lib Filter that sanitizes text
 
     This filter can be used anywhere html5lib filters can be used.
@@ -300,13 +274,7 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
             sanitizing style attribute values and style text; defaults to None
 
         """
-        # NOTE(willkg): This is the superclass of
-        # html5lib.filters.sanitizer.Filter. We call this directly skipping the
-        # __init__ for html5lib.filters.sanitizer.Filter because that does
-        # things we don't need to do and kicks up the deprecation warning for
-        # using Sanitizer.
-        html5lib_shim.Filter.__init__(self, source)
-
+        super().__init__(source)
         self.allowed_tags = frozenset(allowed_tags)
         self.allowed_protocols = frozenset(allowed_protocols)
 
@@ -366,7 +334,7 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
 
     def __iter__(self):
         return self.merge_characters(
-            self.sanitize_stream(html5lib_shim.Filter.__iter__(self))
+            self.sanitize_stream(super().__iter__())
         )
 
     def sanitize_token(self, token):
