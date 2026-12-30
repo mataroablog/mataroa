@@ -6,7 +6,7 @@ from django.contrib.auth.forms import UserCreationForm as DjUserCreationForm
 from django.core import validators as dj_validators
 from django.core.files.base import ContentFile
 
-from main import models, svg
+from main import models, text_processing
 
 
 class OnboardForm(forms.ModelForm):
@@ -85,7 +85,7 @@ class UploadImagesForm(forms.Form):
                 raise forms.ValidationError("File too big. Limit is 1MB.")
             if upload.name.casefold().endswith(".svg"):
                 try:
-                    data = svg.strip_svg_scripts(upload.read())
+                    data = text_processing.strip_svg_scripts(upload.read())
                 except ValueError as exc:
                     raise forms.ValidationError("Invalid SVG file.") from exc
                 if len(data) > self.max_file_size:
