@@ -24,9 +24,20 @@ The Bleach wheel already includes two other components.
 ## Local changes
 
 Compare against [the initial import](https://github.com/mataroablog/mataroa/commit/73f67e5)
-to review changes to the upstream code. Imports and the html5lib warning
-filter use the `main.vendor` namespace. The html5lib credits file has minor
-whitespace and heading adjustments.
+to review changes to the upstream code. Imports use the `main.vendor`
+namespace. The html5lib credits file has minor whitespace and heading
+adjustments.
+
+- Byline text only needs to remove links from sanitised HTML. The
+  [link removal code](bleach/links.py) keeps text inside anchors and
+  formatting outside them. It never scans for email addresses or URLs.
+- Markdown produces Unicode HTML fragments. The parser uses the standard
+  library's ElementTree backend. Byte decoding, other tree backends and
+  optional html5lib filters have been removed. Bleach still sanitises the
+  tokens and checks URLs before serialisation.
+- Inline styles use the CSS declaration parser and serialiser. Stylesheet,
+  selector and colour parsers have been removed. Only ASCII case conversion
+  remains from webencodings.
 
 The project lockfile no longer tracks these packages. Check upstream
 advisories separately when reviewing security updates.

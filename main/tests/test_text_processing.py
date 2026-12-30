@@ -99,3 +99,39 @@ class RenderMarkdownTests(SimpleTestCase):
         expected = '<p><a href="https://example.org">link</a></p>'
         self.assertEqual(models.Comment(body=body).body_as_html, expected)
         self.assertEqual(models.Post(body=body).body_as_html, expected)
+
+    def test_byline_flattens_links_and_leaves_addresses_as_text(self):
+        user = models.User(
+            blog_byline="[A **bold** & _nice_ link](/url) with a@example.org"
+        )
+        self.assertEqual(
+            user.blog_byline_as_text, "A bold &amp; nice link with a@example.org"
+        )
+
+    def test_byline_matches_existing_entity_handling_inside_links(self):
+        user = models.User(blog_byline="[a &copy; b &amp; c](/url) &copy;")
+        self.assertEqual(user.blog_byline_as_text, "a  b &amp; c &copy;")
+
+    def test_css_property_names_ignore_only_ascii_case(self):
+        self.assertEqual(
+            text_processing.clean_html(
+                '<span style="COLOR: teal; BacKground: red; width: calc(100% - 1em)">abc</span>'
+            ),
+            '<span style="COLOR: teal; width: calc(100% - 1em);">abc</span>',
+        )
+
+    def test_attribute_escaping_preserves_existing_entities(self):
+        self.assertEqual(
+            text_processing.clean_html(
+                '<a href="/?a=1&amp;b=2" title="1 < 2 & 3">🐈</a>'
+            ),
+            '<a href="/?a=1&amp;b=2" title="1 &lt; 2 &amp; 3">🐈</a>',
+        )
+
+    def test_table_repairs_preserve_surrounding_text(self):
+        self.assertEqual(
+            text_processing.clean_html(
+                "<p>one<table><tr><td>two</td></tr></table>three</p>"
+            ),
+            "<p>one</p><table><tbody><tr><td>two</td></tr></tbody></table>three<p></p>",
+        )

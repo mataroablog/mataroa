@@ -1,6 +1,5 @@
 # Modified by Mataroa to use imports under main.vendor.
 from __future__ import absolute_import, division, unicode_literals
-from main.vendor.bleach.six_shim import text_type
 
 from bisect import bisect_left
 
@@ -9,7 +8,7 @@ from ._base import Trie as ABCTrie
 
 class Trie(ABCTrie):
     def __init__(self, data):
-        if not all(isinstance(x, text_type) for x in data.keys()):
+        if not all(isinstance(x, str) for x in data.keys()):
             raise TypeError("All keys must be strings")
 
         self._data = data

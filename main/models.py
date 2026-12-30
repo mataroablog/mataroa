@@ -161,9 +161,8 @@ class User(AbstractUser):
 
     @property
     def blog_byline_as_text(self):
-        linker = bleach.linkifier.Linker(callbacks=[lambda attrs, new: None])
         html_text = text_processing.md_to_html(self.blog_byline, strip_tags=True)
-        return linker.linkify(html_text)
+        return bleach.remove_links(html_text)
 
     @property
     def blog_byline_as_html(self):

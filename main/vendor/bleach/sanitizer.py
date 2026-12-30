@@ -1,4 +1,4 @@
-# Modified by Mataroa to use imports under main.vendor.
+# Modified by Mataroa to use local imports and share entity handling.
 from itertools import chain
 import re
 import warnings
@@ -91,7 +91,6 @@ class Cleaner:
         protocols=ALLOWED_PROTOCOLS,
         strip=False,
         strip_comments=True,
-        filters=None,
         css_sanitizer=None,
     ):
         """Initializes a Cleaner
@@ -109,15 +108,6 @@ class Cleaner:
 
         :arg bool strip_comments: whether or not to strip HTML comments
 
-        :arg list filters: list of html5lib Filter classes to pass streamed content through
-
-            .. seealso:: http://html5lib.readthedocs.io/en/latest/movingparts.html#filters
-
-            .. Warning::
-
-               Using filters changes the output of ``bleach.Cleaner.clean``.
-               Make sure the way the filters change the output are secure.
-
         :arg CSSSanitizer css_sanitizer: instance with a "sanitize_css" method for
             sanitizing style attribute values and style text; defaults to None
 
@@ -127,7 +117,6 @@ class Cleaner:
         self.protocols = protocols
         self.strip = strip
         self.strip_comments = strip_comments
-        self.filters = filters or []
         self.css_sanitizer = css_sanitizer
 
         self.parser = html5lib_shim.BleachHTMLParser(
@@ -136,19 +125,8 @@ class Cleaner:
             consume_entities=False,
             namespaceHTMLElements=False,
         )
-        self.walker = html5lib_shim.getTreeWalker("etree")
-        self.serializer = html5lib_shim.BleachHTMLSerializer(
-            quote_attr_values="always",
-            omit_optional_tags=False,
-            escape_lt_in_attrs=True,
-            # We want to leave entities as they are without escaping or
-            # resolving or expanding
-            resolve_entities=False,
-            # Bleach has its own sanitizer, so don't use the html5lib one
-            sanitize=False,
-            # clean preserves attr order
-            alphabetical_attributes=False,
-        )
+        self.walker = html5lib_shim.TreeWalker
+        self.serializer = html5lib_shim.BleachHTMLSerializer(escape_lt_in_attrs=True)
 
         if css_sanitizer is None:
             # FIXME(willkg): this doesn't handle when attributes or an
@@ -200,10 +178,6 @@ class Cleaner:
             allowed_protocols=self.protocols,
         )
 
-        # Apply any filters after the BleachSanitizerFilter
-        for filter_class in self.filters:
-            filtered = filter_class(source=filtered)
-
         return self.serializer.render(filtered)
 
 
@@ -250,7 +224,7 @@ def attribute_filter_factory(attributes):
     raise ValueError("attributes needs to be a callable, a list or a dict")
 
 
-class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
+class BleachSanitizerFilter(html5lib_shim.Filter):
     """html5lib Filter that sanitizes text
 
     This filter can be used anywhere html5lib filters can be used.
@@ -300,13 +274,7 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
             sanitizing style attribute values and style text; defaults to None
 
         """
-        # NOTE(willkg): This is the superclass of
-        # html5lib.filters.sanitizer.Filter. We call this directly skipping the
-        # __init__ for html5lib.filters.sanitizer.Filter because that does
-        # things we don't need to do and kicks up the deprecation warning for
-        # using Sanitizer.
-        html5lib_shim.Filter.__init__(self, source)
-
+        super().__init__(source)
         self.allowed_tags = frozenset(allowed_tags)
         self.allowed_protocols = frozenset(allowed_protocols)
 
@@ -366,19 +334,11 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
 
     def __iter__(self):
         return self.merge_characters(
-            self.sanitize_stream(html5lib_shim.Filter.__iter__(self))
+            self.sanitize_stream(super().__iter__())
         )
 
     def sanitize_token(self, token):
         """Sanitize a token either by HTML-encoding or dropping.
-
-        Unlike sanitizer.Filter, allowed_attributes can be a dict of {'tag':
-        ['attribute', 'pairs'], 'tag': callable}.
-
-        Here callable is a function with two arguments of attribute name and
-        value. It should return true of false.
-
-        Also gives the option to strip tags instead of encoding.
 
         :arg dict token: token to sanitize
 
@@ -435,43 +395,9 @@ class BleachSanitizerFilter(html5lib_shim.SanitizerFilter):
         data = INVISIBLE_CHARACTERS_RE.sub(INVISIBLE_REPLACEMENT_CHAR, data)
         token["data"] = data
 
-        # If there isn't a & in the data, we can return now
         if "&" not in data:
             return token
-
-        new_tokens = []
-
-        # For each possible entity that starts with a "&", we try to extract an
-        # actual entity and re-tokenize accordingly
-        for part in html5lib_shim.next_possible_entity(data):
-            if not part:
-                continue
-
-            if part.startswith("&"):
-                entity = html5lib_shim.match_entity(part)
-                if entity is not None:
-                    if entity == "amp":
-                        # LinkifyFilter can't match urls across token boundaries
-                        # which is problematic with &amp; since that shows up in
-                        # querystrings all the time. This special-cases &amp;
-                        # and converts it to a & and sticks it in as a
-                        # Characters token. It'll get merged with surrounding
-                        # tokens in the BleachSanitizerfilter.__iter__ and
-                        # escaped in the serializer.
-                        new_tokens.append({"type": "Characters", "data": "&"})
-                    else:
-                        new_tokens.append({"type": "Entity", "name": entity})
-
-                    # Length of the entity plus 2--one for & at the beginning
-                    # and one for ; at the end
-                    remainder = part[len(entity) + 2 :]
-                    if remainder:
-                        new_tokens.append({"type": "Characters", "data": remainder})
-                    continue
-
-            new_tokens.append({"type": "Characters", "data": part})
-
-        return new_tokens
+        return list(html5lib_shim.extract_entities(token))
 
     def sanitize_uri_value(self, value, allowed_protocols):
         """Checks a uri value to see if it's allowed

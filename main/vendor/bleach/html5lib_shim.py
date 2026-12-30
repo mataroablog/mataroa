@@ -1,4 +1,4 @@
-# Modified by Mataroa to use imports under main.vendor.
+# Modified by Mataroa to use local imports and share entity handling.
 # flake8: noqa
 """
 Shim module between Bleach and html5lib. This makes it easier to upgrade the
@@ -7,59 +7,21 @@ html5lib library without having to change a lot of code.
 
 import re
 import string
-import warnings
+from xml.sax.saxutils import escape
 
-# ignore html5lib deprecation warnings to use bleach; we are bleach
-# apply before we import submodules that import html5lib
-warnings.filterwarnings(
-    "ignore",
-    message="html5lib's sanitizer is deprecated",
-    category=DeprecationWarning,
-    module="main.vendor.bleach._vendor.html5lib",
-)
-
-from main.vendor.bleach._vendor.html5lib import (  # noqa: E402 module level import not at top of file
-    HTMLParser,
-    getTreeWalker,
-)
-from main.vendor.bleach._vendor.html5lib import (
-    constants,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.constants import (  # noqa: E402 module level import not at top of file
-    namespaces,
-    prefixes,
-)
-from main.vendor.bleach._vendor.html5lib.constants import (
-    _ReparseException as ReparseException,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.filters.base import (
-    Filter,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.filters.sanitizer import (
-    allowed_protocols,
-    allowed_css_properties,
-    allowed_svg_properties,
+from ._vendor.html5lib import constants
+from ._vendor.html5lib._tokenizer import HTMLTokenizer, attributeMap
+from ._vendor.html5lib._trie import Trie
+from ._vendor.html5lib.constants import namespaces, prefixes
+from ._vendor.html5lib.filters.base import Filter
+from ._vendor.html5lib.filters.sanitizer import (
     attr_val_is_uri,
-    svg_attr_val_allows_ref,
     svg_allow_local_href,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.filters.sanitizer import (
-    Filter as SanitizerFilter,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib._inputstream import (
-    HTMLInputStream,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib.serializer import (
-    escape,
-    HTMLSerializer,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib._tokenizer import (
-    attributeMap,
-    HTMLTokenizer,
-)  # noqa: E402 module level import not at top of file
-from main.vendor.bleach._vendor.html5lib._trie import (
-    Trie,
-)  # noqa: E402 module level import not at top of file
+    svg_attr_val_allows_ref,
+)
+from ._vendor.html5lib.html5parser import HTMLParser
+from ._vendor.html5lib.serializer import HTMLSerializer
+from ._vendor.html5lib.treewalkers import TreeWalker
 
 
 #: Map of entity name to expanded entity
@@ -259,14 +221,6 @@ class InputStreamWithMemory:
     @property
     def errors(self):
         return self._inner_stream.errors
-
-    @property
-    def charEncoding(self):
-        return self._inner_stream.charEncoding
-
-    @property
-    def changeEncoding(self):
-        return self._inner_stream.changeEncoding
 
     def char(self):
         c = self._inner_stream.char()
@@ -541,28 +495,18 @@ class BleachHTMLParser(HTMLParser):
         self.consume_entities = consume_entities
         super().__init__(**kwargs)
 
-    def _parse(
-        self, stream, innerHTML=False, container="div", scripting=True, **kwargs
-    ):
-        # set scripting=True to parse <noscript> as though JS is enabled to
-        # match the expected context in browsers
-        #
-        # https://html.spec.whatwg.org/multipage/scripting.html#the-noscript-element
-        #
-        # Override HTMLParser so we can swap out the tokenizer for our own.
-        self.innerHTMLMode = innerHTML
-        self.container = container
-        self.scripting = scripting
+    def parseFragment(self, stream):
+        """Parse sanitiser input as an HTML fragment in a div."""
+        self.innerHTMLMode = True
+        self.container = "div"
+        # Parse noscript as in a browser with JavaScript enabled.
+        self.scripting = True
         self.tokenizer = BleachHTMLTokenizer(
-            stream=stream, consume_entities=self.consume_entities, parser=self, **kwargs
+            stream=stream, consume_entities=self.consume_entities, parser=self
         )
         self.reset()
-
-        try:
-            self.mainLoop()
-        except ReparseException:
-            self.reset()
-            self.mainLoop()
+        self.mainLoop()
+        return self.tree.getFragment()
 
 
 def convert_entity(value):
@@ -713,18 +657,30 @@ def next_possible_entity(text):
             yield "&" + part
 
 
-class BleachHTMLSerializer(HTMLSerializer):
-    """HTMLSerializer that undoes & -> &amp; in attributes and sets
-    escape_rcdata to True
-    """
+def extract_entities(token):
+    """Preserve HTML entities when serialising text with entity parsing disabled."""
+    data = token["data"]
+    if "&" not in data:
+        yield token
+        return
 
-    # per the HTMLSerializer.__init__ docstring:
-    #
-    # Whether to escape characters that need to be
-    # escaped within normal elements within rcdata elements such as
-    # style.
-    #
-    escape_rcdata = True
+    for part in next_possible_entity(data):
+        if not part:
+            continue
+        entity = match_entity(part) if part.startswith("&") else None
+        if entity is not None:
+            if entity == "amp":
+                # Keep ampersands as text so the serialiser escapes them once.
+                yield {"type": "Characters", "data": "&"}
+            else:
+                yield {"type": "Entity", "name": entity}
+            part = part[len(entity) + 2:]
+        if part:
+            yield {"type": "Characters", "data": part}
+
+
+class BleachHTMLSerializer(HTMLSerializer):
+    """Avoid double escaping HTML entities in attributes."""
 
     def escape_base_amp(self, stoken):
         """Escapes just bare & in HTML attribute values"""
@@ -757,8 +713,8 @@ class BleachHTMLSerializer(HTMLSerializer):
 
             yield part.replace("&", "&amp;")
 
-    def serialize(self, treewalker, encoding=None):
-        """Wrap HTMLSerializer.serialize and conver & to &amp; in attribute values
+    def serialize(self, treewalker):
+        """Wrap HTMLSerializer.serialize and convert & to &amp; in attribute values
 
         Note that this converts & to &amp; in attribute values where the & isn't
         already part of an unambiguous character entity.
@@ -767,7 +723,7 @@ class BleachHTMLSerializer(HTMLSerializer):
         in_tag = False
         after_equals = False
 
-        for stoken in super().serialize(treewalker, encoding):
+        for stoken in super().serialize(treewalker):
             if in_tag:
                 if stoken == ">":
                     in_tag = False
