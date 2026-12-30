@@ -215,9 +215,6 @@ uv run coverage run --source='.' --omit '.venv/*' manage.py test
 uv run coverage report -m
 ```
 
-For changes to Markdown rendering or HTML sanitisation, see the
-[offline rendering comparison](main/vendor/README.md#comparing-rendered-content).
-
 ### Code linting and formatting
 
 We use [ruff](https://github.com/astral-sh/ruff) for Python linting and code formatting.
