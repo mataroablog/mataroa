@@ -1,6 +1,6 @@
 from django.test import SimpleTestCase
 
-from main import denylist, text_processing
+from main import denylist, models, text_processing
 
 
 class RemoveControlCharsTestCase(SimpleTestCase):
@@ -41,3 +41,61 @@ class SanitizeTextTestCase(SimpleTestCase):
             text_processing.sanitize_text(text),
             "before controlsurrogate",
         )
+
+
+class RenderMarkdownTests(SimpleTestCase):
+    def test_disallowed_markup_is_escaped_and_comments_are_removed(self):
+        self.assertEqual(
+            text_processing.md_to_html("Hi <example>literal</example> <!-- ignore -->"),
+            "<p>Hi &lt;example&gt;literal&lt;/example&gt; </p>",
+        )
+
+    def test_disallowed_urls_and_event_attributes_are_removed(self):
+        self.assertEqual(
+            text_processing.md_to_html(
+                '<a href="javascript:example()">link</a> '
+                '<img src="data:text/html,test" alt="sample" onerror="bad()">'
+            ),
+            '<p><a>link</a> <img alt="sample"></p>',
+        )
+
+    def test_inline_css_is_filtered(self):
+        self.assertEqual(
+            text_processing.md_to_html(
+                '<span style="color: red; position: absolute; padding: 2px">red</span>'
+            ),
+            '<p><span style="color: red; padding: 2px;">red</span></p>',
+        )
+
+    def test_mathml_and_embeds(self):
+        math = "<math><mfrac><mi>x</mi><mn>2</mn></mfrac></math>"
+        self.assertEqual(text_processing.md_to_html(math), math)
+        self.assertEqual(
+            text_processing.md_to_html(
+                '<iframe src="https://example.org" allowfullscreen></iframe>'
+            ),
+            '<iframe src="https://example.org" allowfullscreen=""></iframe>',
+        )
+        self.assertEqual(
+            text_processing.md_to_html('<audio controls src="/file.ogg"></audio>'),
+            '<p><audio controls src="/file.ogg"></audio></p>',
+        )
+
+    def test_heading_and_anchor(self):
+        self.assertEqual(
+            text_processing.md_to_html("## Hello\n\nHi [world](#hello)."),
+            '<h2 id="hello">Hello</h2>\n<p>Hi <a href="#hello">world</a>.</p>',
+        )
+
+    def test_byline_text_preserves_formatting_and_removes_links(self):
+        user = models.User(blog_byline="**One** & [two](/url) https://example.org")
+        self.assertEqual(
+            user.blog_byline_as_text,
+            "<strong>One</strong> &amp; two https://example.org",
+        )
+
+    def test_pending_comments_use_the_same_filter_as_posts(self):
+        body = '<a href="https://example.org" onclick="example()">link</a>'
+        expected = '<p><a href="https://example.org">link</a></p>'
+        self.assertEqual(models.Comment(body=body).body_as_html, expected)
+        self.assertEqual(models.Post(body=body).body_as_html, expected)
