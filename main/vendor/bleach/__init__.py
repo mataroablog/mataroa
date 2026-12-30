@@ -2,7 +2,6 @@
 from .links import remove_links
 from main.vendor.bleach.sanitizer import (
     ALLOWED_ATTRIBUTES,
-    ALLOWED_PROTOCOLS,
     ALLOWED_TAGS,
     Cleaner,
 )
@@ -21,7 +20,6 @@ def clean(
     text,
     tags=ALLOWED_TAGS,
     attributes=ALLOWED_ATTRIBUTES,
-    protocols=ALLOWED_PROTOCOLS,
     strip=False,
     strip_comments=True,
     css_sanitizer=None,
@@ -56,8 +54,6 @@ def clean(
     :arg dict attributes: allowed attributes; can be a callable, list or dict;
         defaults to ``bleach.sanitizer.ALLOWED_ATTRIBUTES``
 
-    :arg set protocols: set of allowed protocols for links; defaults
-        to ``bleach.sanitizer.ALLOWED_PROTOCOLS``
 
     :arg bool strip: whether or not to strip disallowed elements
 
@@ -72,7 +68,6 @@ def clean(
     cleaner = Cleaner(
         tags=tags,
         attributes=attributes,
-        protocols=protocols,
         strip=strip,
         strip_comments=strip_comments,
         css_sanitizer=css_sanitizer,

@@ -6,7 +6,7 @@ import warnings
 from xml.sax.saxutils import unescape
 
 from main.vendor.bleach import html5lib_shim
-from main.vendor.bleach import parse_shim
+from .urls import allowed_url
 
 
 #: Set of allowed tags
@@ -34,9 +34,6 @@ ALLOWED_ATTRIBUTES = {
     "abbr": ["title"],
     "acronym": ["title"],
 }
-
-#: Set of allowed protocols
-ALLOWED_PROTOCOLS = frozenset(("http", "https", "mailto"))
 
 #: Invisible characters--0 to and including 31 except 9 (tab), 10 (lf), and 13 (cr)
 INVISIBLE_CHARACTERS = "".join(
@@ -88,7 +85,6 @@ class Cleaner:
         self,
         tags=ALLOWED_TAGS,
         attributes=ALLOWED_ATTRIBUTES,
-        protocols=ALLOWED_PROTOCOLS,
         strip=False,
         strip_comments=True,
         css_sanitizer=None,
@@ -101,8 +97,6 @@ class Cleaner:
         :arg dict attributes: allowed attributes; can be a callable, list or dict;
             defaults to ``bleach.sanitizer.ALLOWED_ATTRIBUTES``
 
-        :arg set protocols: set of allowed protocols for links; defaults
-            to ``bleach.sanitizer.ALLOWED_PROTOCOLS``
 
         :arg bool strip: whether or not to strip disallowed elements
 
@@ -114,7 +108,6 @@ class Cleaner:
         """
         self.tags = tags
         self.attributes = attributes
-        self.protocols = protocols
         self.strip = strip
         self.strip_comments = strip_comments
         self.css_sanitizer = css_sanitizer
@@ -175,7 +168,6 @@ class Cleaner:
             strip_disallowed_tags=self.strip,
             strip_html_comments=self.strip_comments,
             css_sanitizer=self.css_sanitizer,
-            allowed_protocols=self.protocols,
         )
 
         return self.serializer.render(filtered)
@@ -236,7 +228,6 @@ class BleachSanitizerFilter(html5lib_shim.Filter):
         source,
         allowed_tags=ALLOWED_TAGS,
         attributes=ALLOWED_ATTRIBUTES,
-        allowed_protocols=ALLOWED_PROTOCOLS,
         attr_val_is_uri=html5lib_shim.attr_val_is_uri,
         svg_attr_val_allows_ref=html5lib_shim.svg_attr_val_allows_ref,
         svg_allow_local_href=html5lib_shim.svg_allow_local_href,
@@ -254,8 +245,6 @@ class BleachSanitizerFilter(html5lib_shim.Filter):
         :arg dict attributes: allowed attributes; can be a callable, list or dict;
             defaults to ``bleach.sanitizer.ALLOWED_ATTRIBUTES``
 
-        :arg set allowed_protocols: set of allowed protocols for links; defaults
-            to ``bleach.sanitizer.ALLOWED_PROTOCOLS``
 
         :arg attr_val_is_uri: set of attributes that have URI values
 
@@ -276,7 +265,6 @@ class BleachSanitizerFilter(html5lib_shim.Filter):
         """
         super().__init__(source)
         self.allowed_tags = frozenset(allowed_tags)
-        self.allowed_protocols = frozenset(allowed_protocols)
 
         self.attr_filter = attribute_filter_factory(attributes)
         self.strip_disallowed_tags = strip_disallowed_tags
@@ -399,65 +387,6 @@ class BleachSanitizerFilter(html5lib_shim.Filter):
             return token
         return list(html5lib_shim.extract_entities(token))
 
-    def sanitize_uri_value(self, value, allowed_protocols):
-        """Checks a uri value to see if it's allowed
-
-        :arg value: the uri value to sanitize
-        :arg allowed_protocols: set of allowed protocols
-
-        :returns: allowed value or None
-
-        """
-        # NOTE(willkg): This transforms the value into a normalized one that's
-        # easier to match and verify, but shouldn't get returned since it's
-        # vastly different than the original value.
-
-        # Convert all character entities in the value
-        normalized_uri = html5lib_shim.convert_entities(value)
-
-        # Strip backtick, whitespace, and control characters
-        normalized_uri = re.sub(r"[`\000-\040\177-\240\s]+", "", normalized_uri)
-
-        # Strip non-ASCII characters so that urlparse can parse the url into
-        # components correctly. This drops invisible and whitespace unicode
-        # characters among other things.
-        normalized_uri = re.sub(r"[^\x00-\x7f]", "", normalized_uri)
-
-        # Lowercase value to make matching easier
-        normalized_uri = normalized_uri.lower()
-
-        try:
-            # Drop attributes with uri values that have protocols that aren't
-            # allowed
-            parsed = parse_shim.urlparse(normalized_uri)
-        except ValueError:
-            # URI is impossible to parse, therefore it's not allowed
-            return None
-
-        if parsed.scheme:
-            # If urlparse found a scheme, check that
-            if parsed.scheme in allowed_protocols:
-                return value
-
-        else:
-            # Allow uris that are just an anchor
-            if normalized_uri.startswith("#"):
-                return value
-
-            # Handle protocols that urlparse doesn't recognize like "myprotocol"
-            if (
-                ":" in normalized_uri
-                and normalized_uri.split(":")[0] in allowed_protocols
-            ):
-                return value
-
-            # If there's no protocol/scheme specified, then assume it's "http" or
-            # "https" and see if that's allowed
-            if "http" in allowed_protocols or "https" in allowed_protocols:
-                return value
-
-        return None
-
     def allow_token(self, token):
         """Handles the case where we're allowing the tag"""
         if "data" in token:
@@ -478,13 +407,8 @@ class BleachSanitizerFilter(html5lib_shim.Filter):
                 if not self.attr_filter(token["name"], name, val):
                     continue
 
-                # Drop attributes with uri values that use a disallowed protocol
-                # Sanitize attributes with uri values
-                if namespaced_name in self.attr_val_is_uri:
-                    new_value = self.sanitize_uri_value(val, self.allowed_protocols)
-                    if new_value is None:
-                        continue
-                    val = new_value
+                if namespaced_name in self.attr_val_is_uri and not allowed_url(val):
+                    continue
 
                 # Drop values in svg attrs with non-local IRIs
                 if namespaced_name in self.svg_attr_val_allows_ref:
