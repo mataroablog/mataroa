@@ -504,8 +504,8 @@ Current list of top-level PyPI dependencies (source at [`pyproject.toml`](pyproj
 * [Pygments](https://pypi.org/project/Pygments/)
 * [stripe](https://pypi.org/project/stripe/)
 
-Mataroa maintains [Bleach and its dependencies in the repository](main/vendor/README.md)
-for HTML and inline CSS sanitisation.
+Mataroa maintains its [HTML and inline CSS sanitiser](main/sanitizer/)
+and the [HTML parser it uses](main/vendor/README.md) in this repository.
 
 #### Adding a new dependency
 

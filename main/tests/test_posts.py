@@ -226,7 +226,7 @@ class PostRawTestCase(TestCase):
 
 
 class PostSanitizeHTMLTestCase(TestCase):
-    """Test is bleach is sanitizing illegal tags."""
+    """Disallowed tags in posts are escaped."""
 
     def setUp(self):
         self.user = models.User.objects.create(username="alice")

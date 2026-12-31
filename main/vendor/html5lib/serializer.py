@@ -1,8 +1,9 @@
-"""Serialise html5lib tokens as Unicode for Bleach."""
+"""Serialise html5lib tokens as Unicode for Mataroa."""
 
+from html.entities import html5
 from xml.sax.saxutils import escape
 
-from .constants import booleanAttributes, entities
+from .constants import booleanAttributes
 
 
 class HTMLSerializer(object):
@@ -76,7 +77,7 @@ class HTMLSerializer(object):
             elif type == "Entity":
                 name = token["name"]
                 key = name + ";"
-                if key not in entities:
+                if key not in html5:
                     self.serializeError("Entity %s not recognized" % name)
                 yield "&%s;" % name
 

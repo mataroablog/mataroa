@@ -10,8 +10,7 @@ from django.db.models.functions import Length
 from django.urls import reverse
 from django.utils import timezone
 
-from main import scheme, text_processing, validators
-from main.vendor import bleach
+from main import sanitizer, scheme, text_processing, validators
 
 
 def _generate_key():
@@ -162,7 +161,7 @@ class User(AbstractUser):
     @property
     def blog_byline_as_text(self):
         html_text = text_processing.md_to_html(self.blog_byline, strip_tags=True)
-        return bleach.remove_links(html_text)
+        return sanitizer.remove_links(html_text)
 
     @property
     def blog_byline_as_html(self):
@@ -390,8 +389,7 @@ class Post(models.Model):
 
     @property
     def body_as_text(self):
-        as_html = text_processing.md_to_html(self.body)
-        return bleach.clean(as_html, strip=True, tags=[])
+        return sanitizer.strip_html(self.body_as_html)
 
     @property
     def is_draft(self):

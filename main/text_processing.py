@@ -11,8 +11,7 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexers import ClassNotFound, get_lexer_by_name, get_lexer_for_filename
 
 from main import denylist, models
-from main.vendor import bleach
-from main.vendor.bleach.css_sanitizer import CSSSanitizer
+from main.sanitizer import clean_html
 
 
 def get_approx_number(number):
@@ -110,23 +109,6 @@ def syntax_highlight(text):
             processed_text += line + "\n"
 
     return processed_text
-
-
-def clean_html(dirty_html, strip_tags=False):
-    """Clean potentially evil HTML.
-
-    - strip_tags: true will strip everything, false will escape.
-    """
-    if strip_tags:
-        return bleach.clean(dirty_html, strip=True)
-
-    css_sanitizer = CSSSanitizer(allowed_css_properties=denylist.ALLOWED_CSS_STYLES)
-    return bleach.clean(
-        dirty_html,
-        tags=denylist.ALLOWED_HTML_ELEMENTS,
-        attributes=denylist.ALLOWED_HTML_ATTRS,
-        css_sanitizer=css_sanitizer,
-    )
 
 
 def md_to_html(markdown_string, strip_tags=False):
