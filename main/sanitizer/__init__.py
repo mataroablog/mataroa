@@ -4,9 +4,9 @@
 import re
 
 from main import denylist
-from main.vendor import tinycss2
 from main.vendor.html5lib.constants import namespaces, prefixes
 
+from .css import clean_style
 from .entities import Serializer, extract_entities
 from .parser import FragmentParser
 from .urls import allowed_url
@@ -30,38 +30,8 @@ BYLINE_TAGS = frozenset(
 )
 BYLINE_ATTRIBUTES = {"a": {"href", "title"}, "abbr": {"title"}, "acronym": {"title"}}
 
-# These additional inline properties were enabled by the original CSS filter.
-SVG_PROPERTIES = {
-    "fill",
-    "fill-opacity",
-    "fill-rule",
-    "stroke",
-    "stroke-width",
-    "stroke-linecap",
-    "stroke-linejoin",
-    "stroke-opacity",
-}
 URL_ATTRIBUTES = {(None, "href"), (None, "src"), (namespaces["xlink"], "href")}
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
-
-
-def _clean_style(style):
-    """Keep allowed declarations and the spacing and comments between them."""
-    kept = []
-    for token in tinycss2.parse_declaration_list(style):
-        if token.type == "declaration":
-            if (
-                token.lower_name in denylist.ALLOWED_CSS_STYLES
-                or token.lower_name in SVG_PROPERTIES
-            ):
-                kept.append(token)
-        elif (
-            token.type in ("comment", "whitespace")
-            and kept
-            and kept[-1].type != token.type
-        ):
-            kept.append(token)
-    return tinycss2.serialize(kept).strip()
 
 
 def _clean_attributes(tag, attributes, strip):
@@ -74,7 +44,7 @@ def _clean_attributes(tag, attributes, strip):
         if key in URL_ATTRIBUTES and not allowed_url(value):
             continue
         if key == (None, "style"):
-            value = _clean_style(value)
+            value = clean_style(value)
         cleaned[key] = value
     return cleaned
 

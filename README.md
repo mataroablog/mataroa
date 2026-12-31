@@ -505,7 +505,7 @@ Current list of top-level PyPI dependencies (source at [`pyproject.toml`](pyproj
 * [stripe](https://pypi.org/project/stripe/)
 
 Mataroa maintains its [HTML and inline CSS sanitiser](main/sanitizer/)
-and the [parsers it uses](main/vendor/README.md) in this repository.
+and the [HTML parser it uses](main/vendor/README.md) in this repository.
 
 #### Adding a new dependency
 
